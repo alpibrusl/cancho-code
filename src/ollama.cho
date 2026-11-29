@@ -6,7 +6,9 @@ module ollama;
 // has no key; the model, the context window and the bound on one answer are
 // the caller's to name.
 //
-// `think` is off and `stream` is off: the answer is the file, not a trace.
+// `stream` is off, and `think` is off unless an effort is named: the answer is the file, not a trace. With an effort (`--effort`), `think`
+// is that word, and a server that keeps the reasoning apart (`thinking` beside `response`) answers with the file alone: a model that
+// reasons anyway, with `think` off, writes its reasoning into the answer (docs/weak-models.md 3.0).
 // The primer goes first in the prompt (Ollama has no cached system block).
 
 import std.buffer;
@@ -14,8 +16,8 @@ import std.json;
 
 // The request body. `temperature` is 0.2, the value the Python agent sent;
 // `num_ctx` is the window in tokens (the language page is about 5,500 of
-// them), `num_predict` the most tokens one answer may take.
-pub fn request_body[&h, &m, &p, &q](heap: &!h Heap, model: &m [byte], num_ctx: int, num_predict: int, primer: &p [byte], prompt: &q [byte]) -> [heap] buffer.Buffer {
+// them), `num_predict` the most tokens one answer may take; `effort` the reasoning asked for, or "" for none.
+pub fn request_body[&h, &m, &e, &p, &q](heap: &!h Heap, model: &m [byte], num_ctx: int, num_predict: int, effort: &e [byte], primer: &p [byte], prompt: &q [byte]) -> [heap] buffer.Buffer {
     var text = buffer.empty(heap, 4096);
     text = buffer.append(heap, text, primer);
     text = buffer.append(heap, text, prompt);
@@ -31,7 +33,11 @@ pub fn request_body[&h, &m, &p, &q](heap: &!h Heap, model: &m [byte], num_ctx: i
     w = json.put_key(heap, w, "stream");
     w = json.put_bool(heap, w, false);
     w = json.put_key(heap, w, "think");
-    w = json.put_bool(heap, w, false);
+    if len(effort) > 0 {
+        w = json.put_string(heap, w, effort);
+    } else {
+        w = json.put_bool(heap, w, false);
+    }
     w = json.put_key(heap, w, "options");
     w = json.begin_object(heap, w);
     w = json.put_key(heap, w, "num_ctx");

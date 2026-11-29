@@ -94,7 +94,7 @@ fn main(world: World) -> [] int {
                 if bytes.equal(mode, "ollama") {
                     borrow primer as &pr in {
                         borrow prompt as &qr in {
-                            let out = ollama.request_body(hh, a2, number(a3), number(a6), buffer.bytes(pr), buffer.bytes(qr));
+                            let out = ollama.request_body(hh, a2, number(a3), number(a6), "", buffer.bytes(pr), buffer.bytes(qr));
                             borrow out as &ou in {
                                 io.write_all(i, buffer.bytes(ou));
                             }

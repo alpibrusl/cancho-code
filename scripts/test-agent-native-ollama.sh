@@ -197,11 +197,24 @@ printf 'edition 7;\nfn keep() -> [] int { return 8; }\n' > "$d/prose.cho"; cp "$
 ag "$d/prose.cho" >/dev/null 2>&1; rc=$?
 [ "$rc" != 0 ] || { echo "FAIL: reasoning: exit code 0 when every sample was prose" >&2; fail=1; }
 expect "reasoning: the file is untouched" "$(cat "$d/prose.cho")" "$(cat "$d/prose.before")"
-# code with no `edition N;` line is not a program, and the agent says so (exit 13), apart from prose (exit 11): the model is told what is missing
+# code with no `edition N;` line is a patch (docs/weak-models.md 3.1): spliced into the file the agent was given, its import with the imports
 printf '```cho\nimport std.math;\n\nfn clamp(x: int) -> [] int {\n    return x;\n}\n```\n' > "$d/response.txt"
 printf 'edition 7;\nfn keep() -> [] int { return 8; }\n' > "$d/noed.cho"; cp "$d/noed.cho" "$d/noed.before"
 ag "$d/noed.cho" >/dev/null 2>"$d/noed.err"; rc=$?
-expect "no edition line: code is exit 13 (gave up, no edition line)" "$rc" 13
+expect "no edition line: code that splices is written (exit)" "$rc" 0
+expect "no edition line: the function is spliced into the file" "$(cat "$d/noed.cho")" "edition 7;
+import std.math;
+fn keep() -> [] int { return 8; }
+
+fn clamp(x: int) -> [] int {
+    return x;
+}"
+grep -q 'spliced into the file as a patch' "$d/noed.err" || { echo "FAIL: no edition line: the agent does not say it spliced the answer" >&2; fail=1; }
+# ... and code that does not splice (an item that never closes) is not a program, and the agent says so (exit 13), apart from prose (exit 11)
+printf '```cho\nfn clamp(x: int) -> [] int {\n    return x;\n```\n' > "$d/response.txt"
+cp "$d/noed.before" "$d/noed.cho"
+ag "$d/noed.cho" >/dev/null 2>"$d/noed.err"; rc=$?
+expect "no edition line: code that does not splice is exit 13 (gave up, no edition line)" "$rc" 13
 expect "no edition line: the file is untouched" "$(cat "$d/noed.cho")" "$(cat "$d/noed.before")"
 printf 'UNIT: roman\nSIGNATURE: fn to_roman(n: int) -> [] int\nDESCRIPTION: Roman numeral.\n' > "$d/response.txt"
 ag "$d/noed.cho" >/dev/null 2>&1; rc=$?
@@ -275,6 +288,39 @@ expect "patch: ... and logged" "$(python3 -c "import json; print([json.loads(l)[
 kill $stub 2>/dev/null; wait $stub 2>/dev/null
 rm -f "$d"/response*.txt
 ag --output bogus "$d/pt.cho" >/dev/null 2>&1; expect "patch: an unknown --output is exit 2" "$?" 2
+
+# a unit's main (docs/weak-models.md 3.1): every unit's task says the file has no main, and the acceptance check brings its own; a `main` the
+# answer adds to such a file is taken out, and said. Without a task, or to a file that has a `main`, the answer is written as it came
+python3 "$d/stub.py" "$d" & stub=$!
+rm -f "$d/port" "$d"/response*.txt "$d"/request.json; n=0; while [ ! -s "$d/port" ] && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done; port=$(cat "$d/port")
+printf 'edition 7;\nfn keep() -> [] int { return 1; }\n\nfn added() -> [] int { return 3; }\n\nfn main(world: World) -> [] int {\n    return added();\n}\n' > "$d/response.txt"
+printf 'edition 7;\nfn keep() -> [] int { return 1; }\n' > "$d/mu.cho"; printf 'UNIT: add\nFUNCTION: added\n' > "$d/mu.cho.task"
+ag "$d/mu.cho" >/dev/null 2>"$d/mu.err"; rc=$?
+expect "unit main: exit" "$rc" 0
+expect "unit main: the answer's main is taken out" "$(cat "$d/mu.cho")" "edition 7;
+fn keep() -> [] int { return 1; }
+
+fn added() -> [] int { return 3; }"
+grep -q 'added a `main` to a unit' "$d/mu.err" || { echo "FAIL: unit main: the agent does not say it took the main out" >&2; fail=1; }
+printf 'fn added() -> [] int { return 3; }\n\nfn main(world: World) -> [] int {\n    return added();\n}\n' > "$d/response.txt"
+printf 'edition 7;\nfn keep() -> [] int { return 1; }\n' > "$d/mu.cho"
+ag --output patch "$d/mu.cho" >/dev/null 2>&1
+expect "unit main: a patch's main is taken out too" "$(cat "$d/mu.cho")" "edition 7;
+fn keep() -> [] int { return 1; }
+
+fn added() -> [] int { return 3; }"
+printf 'edition 7;\nfn keep() -> [] int { return 1; }\n\nfn main(world: World) -> [] int {\n    return 0;\n}\n' > "$d/response.txt"
+printf 'edition 7;\nfn keep() -> [] int { return 1; }\n' > "$d/nt.cho"; rm -f "$d/nt.cho.task"
+ag "$d/nt.cho" >/dev/null 2>&1
+expect "no task: the answer's main is kept" "$(grep -c '^fn main' "$d/nt.cho")" 1
+printf 'edition 7;\nfn keep() -> [] int { return 1; }\n\nfn main(world: World) -> [] int {\n    return 2;\n}\n' > "$d/mu.cho"
+ag "$d/mu.cho" >/dev/null 2>&1
+expect "unit main: a file that has a main keeps the answer's" "$(grep -c '^fn main' "$d/mu.cho")" 1
+# effort (docs/weak-models.md 3.0): --effort names the reasoning, sent as Ollama's `think`; without it `think` is false (the request case above)
+ag --effort low "$d/nt.cho" >/dev/null 2>&1
+grep -q '"think":"low"' "$d/request.json" || { echo "FAIL: effort: --effort low is not sent as think \"low\"" >&2; fail=1; }
+kill $stub 2>/dev/null; wait $stub 2>/dev/null
+rm -f "$d"/response*.txt
 
 # change output (--output change, docs/repo-patch.md): the "project file" is a bundle of a repository's files; the model answers with an envelope
 # (`=== FILE <path>` sections) which is written over the bundle for the driver to apply (src/change.cho); the agent applies nothing itself
