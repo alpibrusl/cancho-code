@@ -10,6 +10,8 @@
 #   remove     a rename (kind rename, remove + add, the tests changed to the new name): the old function is gone from the tree; a removal of an item that
 #              does not exist is refused and the feedback of the next attempt says so; a removal of an item the tests still call is refused by the
 #              compiler (tests-failed) and the feedback says so
+#   edition    `set edition N` changes an existing file's edition line (a feature needing edition 9 passes only with it); the habit header
+#              `edition N;` is still dropped and the retry is told by an `edition-ignored` note; each refusal of the directive by its tag
 #   tests      kind feature or bug with no test added: refused as `no-test-added`, the retry feedback names it; the same reply is accepted for refactor and
 #              rename; a changed test function counts
 #   bounds     more files than allowed, more bytes than allowed, an absolute path, `..`, `.git`, a file outside src/ and tests/, the same file twice: each
@@ -126,6 +128,14 @@ M = [
  ("link-above-not-seen", "repochange.cho", 'q=$p; while [ \\"$q\\" != . ]; do [ ! -L \\"$q\\" ] || exit 1; q=$(dirname \\"$q\\"); done; ', ''),
  ("link-inside-not-seen", "repochange.cho", '[ -z \\"$(find $a tests -type l 2>/dev/null)\\" ] || exit 1; ', ''),
  ("source-not-cancho", "repochange.cho", 'case \\"$p\\" in *.cho) : ;; *) exit 1 ;; esac; ', ''),
+ ("set-edition-ignored", "change.cho", "cur = with_edition(heap, existing, set_to);", "cur = buffer.append(heap, buffer.empty(heap, 8), existing);"),
+ ("set-edition-twice-accepted", "change.cho", "} else if sets > 1 {", "} else if false {"),
+ ("set-edition-syntax-accepted", "change.cho", "} else if sets == 1 && set_to < 0 {", "} else if false {"),
+ ("set-edition-in-new-file-accepted", "change.cho", "} else if sets == 1 && exists == false {", "} else if false {"),
+ ("set-edition-no-line-accepted", "change.cho", "} else if sets == 1 && ea < 0 {", "} else if false {"),
+ ("set-edition-line-kept", "change.cho", "} else if is_set_edition(ln) == false {", "} else {"),
+ ("edition-note-off", "change.cho", "if said < 0 || has < 0 || said == has {", "if true {"),
+ ("edition-note-not-fed-back", "repochange.cho", "joined = buffer.append(heap, joined, buffer.bytes(nq));", "joined = buffer.append(heap, joined, \"\");"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -209,6 +219,10 @@ EOF2
     fi
 done < "$F/apply.txt"
 
+expect "apply: a header with set edition says nothing" "$("$G" apply "$F/habitset.existing" "$F/habitset.body" src/x.cho 2>&1 >/dev/null)" ""
+expect "apply: a header equal to the file's says nothing" "$(printf 'edition 7;\nfn added() -> [] int {\n    return 4;\n}\n' > "$d/same.body"; "$G" apply "$F/add.existing" "$d/same.body" src/x.cho 2>&1 >/dev/null)" ""
+expect "apply: the header is dropped, the file keeps its edition" "$("$G" apply "$F/habitnote.existing" "$F/habitnote.body" src/x.cho 2>/dev/null | head -1)" "edition 7;"
+expect "apply: set edition, the file declares it once" "$("$G" apply "$F/setedition.existing" "$F/setedition.body" src/x.cho 2>/dev/null | grep -c '^edition 9;$')" 1
 expect "remove: two items" "$("$G" remove "$F/rm.existing" "$F/rm.list" 2>&1)" "$(cat "$F/rm.want")"
 "$G" remove "$F/rm.existing" "$F/rm.missing" >/dev/null 2>"$d/rm.err"; expect "remove: a missing item is exit 1" "$?" 1
 has "remove: a missing item is a SPLICE_ERROR line" "$(cat "$d/rm.err")" "[SPLICE_ERROR]	-	1:patch: remove fn nothere: the file has no such item"
@@ -458,6 +472,48 @@ out=$(run "$rp" "$rc" "$w" refactor); expect "dangling: verdict" "$(verdict "$ou
 expect "dangling: refused by the tests, then passed" "$(attempts "$out")" "1:refused:tests-failed 2:passed"
 has "dangling: the feedback has the compiler's words" "$(cat "$rc/feedback.2")" "tests-failed"
 hasnt "dangling: the second tree has no test of half" "$(cat "$w/tree/tests/mathx_test.cho")" "test_half"
+
+# edition: a feature that needs edition 9 (`popcount`) in the edition-7 src/mathx.cho. The habit header `edition 9;` alone is dropped, the build fails
+# and the retry is told that `set edition 9` is the way; with the directive the file declares edition 9 and the change passes
+BITS_TEST='=== FILE tests/mathx_test.cho
+pub fn test_bits() -> [] int { test.assert(mathx.bits(7) == 3); return 0; }'
+rp=$(newrepo); rc=$(newrc); w="$d/w-edition"
+printf '=== FILE src/mathx.cho\nedition 9;\n\npub fn bits(x: int) -> [] int { return popcount(x); }\n%s\n' "$BITS_TEST" > "$rc/reply.1"
+printf '=== FILE src/mathx.cho\nset edition 9\npub fn bits(x: int) -> [] int { return popcount(x); }\n%s\n' "$BITS_TEST" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" feature); expect "edition: verdict" "$(verdict "$out")" done
+expect "edition: the header alone fails the build, the directive passes" "$(attempts "$out")" "1:refused:tests-failed 2:passed"
+has "edition: the build failure is the edition's" "$(cat "$rc/feedback.2")" "not a function"
+has "edition: the retry is told the header was ignored" "$(cat "$rc/feedback.2")" "[CHANGE_NOTE]	edition-ignored	src/mathx.cho	the line \`edition 9;\` of this section was ignored"
+has "edition: and how to change it" "$(cat "$rc/feedback.2")" "write the line \`set edition 9\` in its section"
+expect "edition: the note comes before the refusal" "$(head -c 13 "$rc/feedback.2")" "[CHANGE_NOTE]"
+expect "edition: the file's first line" "$(head -1 "$w/tree/src/mathx.cho")" "edition 9;"
+expect "edition: one edition line" "$(grep -c '^edition ' "$w/tree/src/mathx.cho")" 1
+has "edition: the patch removes the old line" "$(cat "$w/change.patch")" "-edition 7;"
+has "edition: the patch adds the new one" "$(cat "$w/change.patch")" "+edition 9;"
+hasnt "edition: the directive is not in the file" "$(cat "$w/tree/src/mathx.cho")" "set edition"
+expect "edition: the test file keeps its edition" "$(head -1 "$w/tree/tests/mathx_test.cho")" "edition 7;"
+
+# edition: each refusal of the directive, by its tag, through the driver; a habit header equal to the file's says nothing
+for spec in 'twice:set edition 9\nset edition 9:set-edition-twice' 'syntax:set edition 9;:set-edition-syntax'; do
+    nm=${spec%%:*}; rest=${spec#*:}; lines=${rest%:*}; tag=${rest##*:}
+    rp=$(newrepo); rc=$(newrc); w="$d/w-ed-$nm"
+    printf "=== FILE src/mathx.cho\n$lines\npub fn bits(x: int) -> [] int { return popcount(x); }\n%s\n" "$BITS_TEST" > "$rc/reply.1"
+    out=$(run "$rp" "$rc" "$w" feature --attempts 1)
+    expect "edition $nm: refused by its tag" "$(attempts "$out")" "1:refused:$tag"
+done
+rp=$(newrepo); rc=$(newrc); w="$d/w-ed-new"
+printf '=== FILE src/bitsx.cho\nset edition 9\nedition 9;\nmodule bitsx;\npub fn bits(x: int) -> [] int { return popcount(x); }\n' > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1)
+expect "edition new file: refused by its tag" "$(attempts "$out")" "1:refused:set-edition-in-new-file"
+rp=$(newrepo); sed -i.bak '/^edition /d' "$rp/src/mathx.cho"; rm -f "$rp/src/mathx.cho.bak"; rc=$(newrc); w="$d/w-ed-noline"
+printf '=== FILE src/mathx.cho\nset edition 9\n' > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1)
+expect "edition no line: refused by its tag" "$(attempts "$out")" "1:refused:set-edition-no-line"
+rp=$(newrepo); rc=$(newrc); w="$d/w-ed-same"
+printf '=== FILE src/mathx.cho\nedition 7;\npub fn bits(x: int) -> [] int { return popcount(x); }\n%s\n' "$BITS_TEST" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" feature --attempts 1)
+expect "edition same header: refused by the build" "$(attempts "$out")" "1:refused:tests-failed"
+hasnt "edition same header: no note" "$out" "edition-ignored"
 
 # tests: a feature with no test is refused by name and the retry is told; the same reply passes as a refactor
 rp=$(newrepo); rc=$(newrc); w="$d/w-notest"

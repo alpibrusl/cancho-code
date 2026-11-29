@@ -1,0 +1,15 @@
+edition 9;
+
+import std.result;
+
+fn keep() -> [] int {
+    return 1;
+}
+
+fn change() -> [] int {
+    return 2;
+}
+
+fn added() -> [] int {
+    return 4;
+}

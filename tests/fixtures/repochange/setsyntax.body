@@ -1,0 +1,4 @@
+set edition 9;
+fn added() -> [] int {
+    return 4;
+}

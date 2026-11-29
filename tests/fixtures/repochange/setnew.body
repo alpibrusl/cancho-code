@@ -1,0 +1,6 @@
+set edition 9
+edition 9;
+
+fn a() -> [] int {
+    return 1;
+}

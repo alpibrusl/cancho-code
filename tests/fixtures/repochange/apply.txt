@@ -11,3 +11,12 @@ removenew	1	remove-in-new-file
 badremove	1	remove-syntax
 twice	1	defines fn a twice
 comment	0	
+setedition	0	
+setonly	0	
+settwice	1	[CHANGE_ERROR]	set-edition-twice
+setsyntax	1	[CHANGE_ERROR]	set-edition-syntax
+setzero	1	[CHANGE_ERROR]	set-edition-syntax
+setnew	1	[CHANGE_ERROR]	set-edition-in-new-file
+setnoline	1	[CHANGE_ERROR]	set-edition-no-line
+habitnote	0	[CHANGE_NOTE]	edition-ignored	src/x.cho	the line `edition 9;` of this section was ignored
+habitset	0	

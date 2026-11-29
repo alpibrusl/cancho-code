@@ -1,0 +1,5 @@
+set edition 9
+remove fn old
+fn added() -> [] int {
+    return 4;
+}
