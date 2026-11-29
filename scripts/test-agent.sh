@@ -3,7 +3,7 @@
 # one case per promise, each with a stand-in agent that is one line of shell (tests/programs/driver_gate.cho, mode `custom`).
 #
 #   env       the agent has no environment: no HOME (ollama panics without one), but the shell's default PATH finds sed and mktemp
-#   timeout   the agent's turn is capped by an argument, not a constant
+#   timeout   the agent's turn is capped by an argument, not a constant, and the cap ends what the agent started
 #   feedback  the checker's answer reaches the agent as <project>.feedback before every turn, the first one included
 #   exit      an agent that exits non-zero is named `unavailable agent` / `agent_exit` in the trail and the file is untouched
 #   gave up   exit 10, 11, 12 (documented) mean the agent reached the model and had no usable answer: a retryable failure with a named signature
@@ -113,6 +113,15 @@ out=$("$exe" custom "$CANCHO" "$d" "sleep 5" 1000 2>&1); took=$(( $(date +%s) - 
 expect "timeout: verdict" "$(printf '%s' "$out" | grep ISSUE_VERDICT)" "$(printf '[ISSUE_VERDICT]\tunavailable\tagent')"
 [ "$took" -lt 4 ] || { echo "FAIL: timeout: took ${took}s under a 1 s cap" >&2; fail=1; }
 expect "timeout: decision" "$(sed -n 's/.*"decision":"\([^"]*\)".*/\1/p' "$d/project.cho.trail.jsonl")" agent_timeout
+rm -rf "$d"
+# and the cap ends what the agent started, not only the shell the driver started it with: a shell that runs a script forks, and a
+# script that `exec`s its binary (scripts/cancho-agent.sh) leaves the binary a grandchild, which went on past the cap (its request in
+# the server too) and could write the project after the driver had moved on
+d=$(fresh)
+out=$("$exe" custom "$CANCHO" "$d" "sh -c 'sleep 3; touch $d/late'; true" 1000 2>&1)
+expect "timeout: what the agent started: verdict" "$(printf '%s' "$out" | grep ISSUE_VERDICT)" "$(printf '[ISSUE_VERDICT]\tunavailable\tagent')"
+perl -e 'sleep 4'
+[ ! -e "$d/late" ] || { echo "FAIL: timeout: a process the agent started went on past the cap" >&2; fail=1; }
 rm -rf "$d"
 d=$(fresh)
 printf 'edition 7;\nfn main(world: World) -> [] int {\n    let Split { io, ffi, fs, heap, args, net, clock, signals, exec } = split(world);\n    release(ffi); release(fs); release(net); release(clock); release(signals); release(exec); release(args);\n    release(io); release(heap);\n    return 0;\n}\n' > "$d/fixed.cho"

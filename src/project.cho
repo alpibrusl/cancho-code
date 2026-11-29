@@ -1,4 +1,4 @@
-edition 7;
+edition 9;
 
 module project;
 
@@ -979,7 +979,7 @@ fn recheck[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &b, &l, &ac, &lb](hea
 }
 
 // Build unit `u` with the fix loop: 0 verified, 1 failed, 2 unavailable.
-fn build[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &a, &l, &ac, &lb, &ht](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], tape: &t [int], nodes: &n [int], meta: &!m [int], notes: &o [byte], u: int, checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, log: &l [byte], integ: int, accept_cmd: &ac [byte], libs: &lb [byte], base: int, hint: &ht [byte], human: bool) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write] int {
+fn build[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &a, &l, &ac, &lb, &ht](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], tape: &t [int], nodes: &n [int], meta: &!m [int], notes: &o [byte], u: int, checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, log: &l [byte], integ: int, accept_cmd: &ac [byte], libs: &lb [byte], base: int, hint: &ht [byte], human: bool) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write] int {
     let id = uid(src, tape, nodes, u);
     let nbase = u * note_cap();
     if human == false {
@@ -1477,7 +1477,7 @@ fn splice_refused[&h, &c, &z, &w, &d, &p, &r, &u](heap: &!h Heap, clock: &c Cloc
 // reply would be (src/splice.cho), then the loop verifies it with the same checker and the unit's own tests or acceptance, ONE attempt, and with
 // no model: its "agent" is `cp` of the spliced file over project.cho. The attempt is recorded like any other (trail, journal outcome
 // `human_patch`). A patch that does not verify leaves project.cho as it was. 0 verified, 1 refused, 2 the checker is away.
-fn apply_patch[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &l, &ac, &lb, &pf](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], tape: &t [int], nodes: &n [int], meta: &!m [int], notes: &o [byte], u: int, checker: &k [byte], wd: &w [byte], agent_ms: int, log: &l [byte], integ: int, accept: &ac [byte], libs: &lb [byte], pfile: &pf [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write] int {
+fn apply_patch[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &l, &ac, &lb, &pf](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], tape: &t [int], nodes: &n [int], meta: &!m [int], notes: &o [byte], u: int, checker: &k [byte], wd: &w [byte], agent_ms: int, log: &l [byte], integ: int, accept: &ac [byte], libs: &lb [byte], pfile: &pf [byte]) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write] int {
     let id = uid(src, tape, nodes, u);
     var line = buffer.append(heap, buffer.empty(heap, 64), "[PATCH]\t");
     line = buffer.append(heap, line, id);
@@ -1637,7 +1637,7 @@ fn number[&a](text: &a [byte]) -> [] int {
 // the `fix` loop on the workspace's copy of the unit's file (`<file>`, project.cho for a single-file plan; `<files>` are the plan's other files, which the
 // compile commands name), with the unit's journal in `<workspace>/journal`. It says what the loop says. Exit 0 verified,
 // 1 failed, 2 unavailable (the agent or the checker is away), 3 usage.
-pub fn unit_worker[&h, &x, &c, &i, &z, &g](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), g: &g Args) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write, args] int {
+pub fn unit_worker[&h, &x, &c, &i, &z, &g](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), g: &g Args) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write, args] int {
     if arg_count(g) < 15 {
         return 3;
     }
@@ -2529,7 +2529,7 @@ fn report_not_verified[&h, &i, &z, &l, &w, &d](heap: &!h Heap, io: &!i Io, fs: &
     return 0;
 }
 
-fn drive[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &a, &l, &ac, &lb, &rc, &rt, &ht, &pt, &pf, &av](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], tape: &t [int], nodes: &!n [int], meta: &!m [int], notes: &!o [byte], reach: &!rc [int], count: int, checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, log: &l [byte], accept: &ac [byte], libs: &lb [byte], retry: &rt [byte], hint: &ht [byte], patch: &pt [byte], pfile: &pf [byte], par: Par, argv0: &av [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write, pipe_read, child_signal] int {
+fn drive[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &a, &l, &ac, &lb, &rc, &rt, &ht, &pt, &pf, &av](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], tape: &t [int], nodes: &!n [int], meta: &!m [int], notes: &!o [byte], reach: &!rc [int], count: int, checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, log: &l [byte], accept: &ac [byte], libs: &lb [byte], retry: &rt [byte], hint: &ht [byte], patch: &pt [byte], pfile: &pf [byte], par: Par, argv0: &av [byte]) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write, pipe_read, child_signal] int {
     let units = json.get(src, tape, 0, "units");
     var j = units + 1;
     var u = 0;
@@ -2734,7 +2734,7 @@ fn drive[&h, &x, &c, &i, &z, &s, &t, &n, &m, &o, &k, &w, &a, &l, &ac, &lb, &rc, 
 //
 // `retry` (a unit id; empty: none) re-opens that unit, with `hint` (the person's words; empty: none) in its task; `patch` (a unit id) applies
 // the code in the file `pfile` to that unit instead of asking the agent (docs/build.md). Both empty is a plain run.
-pub fn run_logged[&h, &x, &c, &i, &z, &s, &k, &w, &a, &l, &ac, &lb, &rt, &ht, &pt, &pf, &av](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, log: &l [byte], accept: &ac [byte], libs: &lb [byte], retry: &rt [byte], hint: &ht [byte], patch: &pt [byte], pfile: &pf [byte], par: Par, argv0: &av [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write, err_write, pipe_read, child_signal] int {
+pub fn run_logged[&h, &x, &c, &i, &z, &s, &k, &w, &a, &l, &ac, &lb, &rt, &ht, &pt, &pf, &av](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, log: &l [byte], accept: &ac [byte], libs: &lb [byte], retry: &rt [byte], hint: &ht [byte], patch: &pt [byte], pfile: &pf [byte], par: Par, argv0: &av [byte]) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write, err_write, pipe_read, child_signal] int {
     let (out, code) = plan.check(heap, src);
     borrow out as &o in {
         tell(heap, io, fs, log, buffer.bytes(o));
@@ -2786,7 +2786,7 @@ pub fn run_logged[&h, &x, &c, &i, &z, &s, &k, &w, &a, &l, &ac, &lb, &rt, &ht, &p
 
 // Build the plan in `src` in `wd` (the exit code of docs/project.md: 0 done, 1 stuck or gate failed, 2 the work directory cannot be
 // written, 3 no plan, 4 the agent or the checker is away). `retry`, `hint`, `patch`, `pfile`: as in `run_logged`.
-pub fn run[&h, &x, &c, &i, &z, &s, &k, &w, &a, &ac, &lb, &rt, &ht, &pt, &pf, &av](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, accept: &ac [byte], libs: &lb [byte], retry: &rt [byte], hint: &ht [byte], patch: &pt [byte], pfile: &pf [byte], par: Par, argv0: &av [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write, err_write, pipe_read, child_signal] int {
+pub fn run[&h, &x, &c, &i, &z, &s, &k, &w, &a, &ac, &lb, &rt, &ht, &pt, &pf, &av](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), src: &s [byte], checker: &k [byte], wd: &w [byte], agent: &a [byte], attempts: int, agent_ms: int, accept: &ac [byte], libs: &lb [byte], retry: &rt [byte], hint: &ht [byte], patch: &pt [byte], pfile: &pf [byte], par: Par, argv0: &av [byte]) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write, err_write, pipe_read, child_signal] int {
     let started = clock_unix_ms(clock);
     // A re-opening that does not fit the plan is a usage error before anything is written, the journal included.
     if len(retry) > 0 || len(patch) > 0 {
