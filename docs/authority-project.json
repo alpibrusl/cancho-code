@@ -7,6 +7,7 @@
     "clock",
     "err_write",
     "exec",
+    "exec_detached",
     "fs_read",
     "fs_write",
     "heap",
@@ -39,6 +40,11 @@
     {
       "name": "exec",
       "argument": "",
+      "bounded": true
+    },
+    {
+      "name": "exec_detached",
+      "argument": null,
       "bounded": true
     },
     {

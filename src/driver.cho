@@ -1,4 +1,4 @@
-edition 7;
+edition 9;
 
 module driver;
 
@@ -145,6 +145,11 @@ fn agent_note[&h, &z, &e, &l, &w](heap: &!h Heap, fs: &z Fs(""), errp: &e [byte]
 // compiler's refusals in its prompt took longer than the 30 s that used to be
 // fixed here, and the run ended `unavailable agent` before the model had a
 // fair attempt: issue #11). The checker keeps its own 30 s.
+// The agent leads a process group of its own (`exec_spawn_detached`, edition
+// 9), so the cap's kill reaches what it started: `/bin/sh -c` forks to run a
+// script, and scripts/cancho-agent.sh `exec`s the binary, which a kill of the
+// shell alone left running past the cap, its request still in the model's
+// server and the project file still its to write (measured with Kolibri 1.1).
 //
 // `accept` is the acceptance command (empty: none): after the checker verifies the
 // file it runs on it, and a file that does not satisfy it is a retryable failure
@@ -153,24 +158,24 @@ fn agent_note[&h, &z, &e, &l, &w](heap: &!h Heap, fs: &z Fs(""), errp: &e [byte]
 // `snap_prefix` names the snapshot store; the loop snapshots after every
 // verified unit (the §4 contract), so a later regression has a clean
 // copy to restore from.
-pub fn run_issue[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write] Ended {
+pub fn run_issue[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write] Ended {
     return run_core(heap, exec, clock, io, fs, file, agent, check_cmd, snap_prefix, max_attempts, k_signature, agent_timeout_ms, accept, accept_timeout_ms, "", "", 0, "", false, "rule", "\"refused\": []");
 }
 
 // `run_issue` for a unit of a project, with the journal (docs/journal.md): every attempt of `unit` is recorded in `jdir` (the journal directory,
 // `<workdir>/journal`, which exists): the code, the checker's whole answer, the acceptance output, the diff, the agent's stderr (a copy of `<file>.agent.err`, which
 // the project driver's agent command writes) and what the agent left in `<file>.call/`; nothing else about the loop changes.
-pub fn run_issue_journal[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q, &j, &u, &ht](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int, jdir: &j [byte], unit: &u [byte], base: int, hint: &ht [byte], human: bool) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write] Ended {
+pub fn run_issue_journal[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q, &j, &u, &ht](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int, jdir: &j [byte], unit: &u [byte], base: int, hint: &ht [byte], human: bool) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write] Ended {
     return run_issue_journal_as(heap, exec, clock, io, fs, file, agent, check_cmd, snap_prefix, max_attempts, k_signature, agent_timeout_ms, accept, accept_timeout_ms, jdir, unit, base, hint, human, "rule", "\"refused\": []");
 }
 
 // `run_issue_journal` for a checker whose refusals carry their rule under `key` and whose clean answer holds `clean_text` (docs/profile.md `findings`).
-pub fn run_issue_journal_as[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q, &j, &u, &ht, &fk, &fc](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int, jdir: &j [byte], unit: &u [byte], base: int, hint: &ht [byte], human: bool, key: &fk [byte], clean_text: &fc [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write] Ended {
+pub fn run_issue_journal_as[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q, &j, &u, &ht, &fk, &fc](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int, jdir: &j [byte], unit: &u [byte], base: int, hint: &ht [byte], human: bool, key: &fk [byte], clean_text: &fc [byte]) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write] Ended {
     trail.make_call_dir(heap, exec, clock, file);
     return run_core(heap, exec, clock, io, fs, file, agent, check_cmd, snap_prefix, max_attempts, k_signature, agent_timeout_ms, accept, accept_timeout_ms, jdir, unit, base, hint, human, key, clean_text);
 }
 
-fn run_core[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q, &j, &u, &ht, &fk, &fc](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int, jdir: &j [byte], unit: &u [byte], base: int, hint: &ht [byte], human: bool, key: &fk [byte], clean_text: &fc [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write] Ended {
+fn run_core[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q, &j, &u, &ht, &fk, &fc](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), file: &f [byte], agent: &a [byte], check_cmd: &k [byte], snap_prefix: &p [byte], max_attempts: int, k_signature: int, agent_timeout_ms: int, accept: &q [byte], accept_timeout_ms: int, jdir: &j [byte], unit: &u [byte], base: int, hint: &ht [byte], human: bool, key: &fk [byte], clean_text: &fc [byte]) -> [heap, exec(""), exec_detached, clock, poll, fs_read(""), fs_write(""), io_write] Ended {
     var tpath = buffer.append(heap, buffer.empty(heap, 256), file);
     tpath = buffer.append(heap, tpath, ".trail.jsonl");
     // A re-opened unit (`base` > 0, docs/build.md `--retry`) continues the unit's trail: the earlier records stay and the attempt numbers go on
@@ -243,7 +248,7 @@ fn run_core[&h, &x, &c, &i, &z, &f, &a, &k, &p, &q, &j, &u, &ht, &fk, &fc](heap:
                 going = false;
             }
             process.Channels::Ok(to_child, child_in, from_child, child_out) => {
-                match exec_spawn(exec, "/bin/sh", agent, "PATH=/usr/local/bin:/usr/bin:/bin\0", Stdio::Pipe(child_in), Stdio::Pipe(child_out), Stdio::Null) {
+                match exec_spawn_detached(exec, "/bin/sh", agent, "PATH=/usr/local/bin:/usr/bin:/bin\0", Stdio::Pipe(child_in), Stdio::Pipe(child_out), Stdio::Null) {
                     Spawned::Failed(e) => {
                         process.close(to_child, from_child);
                         ended = Ended::Unavailable;
