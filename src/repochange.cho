@@ -504,10 +504,11 @@ fn apply_envelope_in[&h, &z, &e, &w, &x, &c, &sr, &sd](heap: &!h Heap, exec: &x 
                     nrep = arep;
                     ncode = acode;
                 }
+                // a refusal, or with 0 a `[CHANGE_NOTE]` line (an ignored edition header): `judge` gives notes to the model only with a refusal
+                borrow nrep as &nr in {
+                    rep = buffer.append(heap, rep, buffer.bytes(nr));
+                }
                 if ncode != 0 {
-                    borrow nrep as &nr in {
-                        rep = buffer.append(heap, rep, buffer.bytes(nr));
-                    }
                     bad = true;
                 } else {
                     // the directory, then the file; a part of the path that is a file is a refusal, not a crash
@@ -1149,6 +1150,7 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
 fn judge[&h, &x, &c, &z, &w, &k, &p, &o](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, fs: &z Fs(""), wd: &w [byte], checker: &k [byte], kind: &p [byte], constraints: &o [byte], max_files: int, max_bytes: int, test_ms: int) -> [heap, exec(""), clock, poll, fs_read(""), fs_write("")] buffer.Buffer {
     let bundle = cat3(heap, wd, "/bundle.txt", "");
     var rep = buffer.empty(heap, 16);
+    var notes = buffer.empty(heap, 16);
     borrow bundle as &br in {
         let (env, ok) = slurp(heap, fs, buffer.bytes(br));
         borrow env as &er in {
@@ -1156,6 +1158,10 @@ fn judge[&h, &x, &c, &z, &w, &k, &p, &o](heap: &!h Heap, exec: &x Exec(""), cloc
             buffer.drop(heap, rep);
             rep = wrep;
             if wcode == 0 {
+                // what a good envelope reports is notes only (`change.apply`); they refuse nothing and go before the refusal, if there is one
+                buffer.drop(heap, notes);
+                notes = rep;
+                rep = buffer.empty(heap, 16);
                 // cancho fmt on every .cho file written, before the gate (the compiler's own formatter)
                 var f = cat3(heap, "exec 2>&1; cd ", wd, "/tree && ");
                 f = buffer.append(heap, f, checker);
@@ -1213,6 +1219,22 @@ fn judge[&h, &x, &c, &z, &w, &k, &p, &o](heap: &!h Heap, exec: &x Exec(""), cloc
         buffer.drop(heap, env);
     }
     buffer.drop(heap, bundle);
+    var refused = false;
+    borrow rep as &rf in {
+        refused = len(buffer.bytes(rf)) > 0;
+    }
+    if refused {
+        var joined = buffer.empty(heap, 64);
+        borrow notes as &nq in {
+            joined = buffer.append(heap, joined, buffer.bytes(nq));
+        }
+        borrow rep as &rf2 in {
+            joined = buffer.append(heap, joined, buffer.bytes(rf2));
+        }
+        buffer.drop(heap, rep);
+        rep = joined;
+    }
+    buffer.drop(heap, notes);
     return rep;
 }
 

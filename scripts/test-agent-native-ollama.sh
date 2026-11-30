@@ -287,6 +287,7 @@ expect "change: exit code" "$rc" 0
 printf '=== FILE src/a.cho\nremove fn keep\nfn added() -> [] int { return 3; }\n=== FILE tests/a_test.cho\nfn test_added() -> [] int { return 0; }\n' > "$d/bd.want"
 cmp -s "$d/bd.txt" "$d/bd.want" || { echo "FAIL: change: the envelope (from the first header, no preamble) is not what the bundle became" >&2; fail=1; }
 case "$(python3 -c "import json; print(json.load(open('$d/request.json'))['prompt'])")" in *"=== FILE <path>"*"remove fn NAME"*"fn keep()"*) ;; *) echo "FAIL: change: the prompt does not ask for an envelope with remove lines (and show the files)" >&2; fail=1 ;; esac
+case "$(python3 -c "import json; print(json.load(open('$d/request.json'))['prompt'])")" in *"is ignored: to change that file's edition, write the line \`set edition N\` in its section"*) ;; *) echo "FAIL: change: the prompt does not say how to change a file's edition (set edition N)" >&2; fail=1 ;; esac
 expect "change: usage outcome" "$(python3 -c "import json; print([json.loads(l)['outcome'] for l in open('$d/ulog.bd')])")" "['written']"
 mkbundle; printf 'I would rename keep to added.\n' > "$d/response.txt"; cp "$d/bd.txt" "$d/bd.before"; rm -f "$d/ulog.bd"
 ag --output change --usage-log "$d/ulog.bd" "$d/bd.txt" >/dev/null 2>&1; rc=$?
