@@ -902,6 +902,24 @@ pub fn noise_2(x: int) -> [] int"
     out=$(run "$rp" "$rc" "$w" refactor --max-bundle 600); expect "selection too big: exit 2" "$?" 2
     has "selection too big: the tag" "$out" "[CHANGE_ERROR]	bundle-too-large	-	"
     expect "selection too big: the agent was not run" "$(wc -l < "$rc/log" | tr -d ' ')" 0
+    has "selection too big: it says how big and the limit" "$out" " bytes; the limit is 600): name less in the request"
+
+    # --select-only yes: the selection is the answer, no agent is run (docs/repo-patch.md, "Selection only")
+    rp=$(bigrepo); rc=$(newrc); w="$d/w-so-l1"
+    out=$(run "$rp" "$rc" "$w" refactor --max-bundle 2500 --select-only yes); expect "select only: exit 0" "$?" 0
+    has "select only: the selection" "$out" "[CHANGE_SELECTION]	1	$(wc -c < "$w/bundle.src" | tr -d ' ')	1"
+    has "select only: the verdict" "$out" "[CHANGE_VERDICT]	selected"
+    expect "select only: the agent was not run" "$(wc -l < "$rc/log" | tr -d ' ')" 0
+    rp=$(bigrepo); rc=$(newrc); w="$d/w-so-big"
+    out=$(run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes); expect "select only, too big: exit 2" "$?" 2
+    has "select only, too big: the tag" "$out" "[CHANGE_ERROR]	bundle-too-large	-	"
+    expect "select only, too big: the agent was not run" "$(wc -l < "$rc/log" | tr -d ' ')" 0
+    rp=$(bigrepo); rc=$(newrc); w="$d/w-so-whole"
+    out=$(run "$rp" "$rc" "$w" refactor --select-only yes); expect "select only, whole: exit 0" "$?" 0
+    has "select only, whole: said" "$out" "[CHANGE_SELECTION]	whole"
+    expect "select only, whole: the agent was not run" "$(wc -l < "$rc/log" | tr -d ' ')" 0
+    rp=$(bigrepo); rc=$(newrc); w="$d/w-so-bad"
+    out=$(run "$rp" "$rc" "$w" refactor --select-only no 2>&1); has "select only: a value other than yes is refused" "$out" "--select-only takes yes"
 
     # a repository that fits is shown whole, as before: no selection, nothing hidden
     rp=$(bigrepo); rc=$(newrc); w="$d/w-sel-whole"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
