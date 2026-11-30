@@ -32,7 +32,7 @@ edition 7;
 //   --max-tokens    the bound on one answer                      (8192); a reply cut off by it is asked again with the bound doubled (at most 32000); with no text and the bound all thinking, also one effort lower
 //   --primer        a file with the language page, cached        (none)
 //   --thinking      adaptive | disabled                          (the model's own)
-//   --effort        low | medium | high | xhigh | max            (the model's own)
+//   --effort        low | medium | high | xhigh | max            (the model's own; for ollama, `think` is the word, and false without it)
 //   --workspace     a workspace id, for a key not scoped to one  (none)
 //   --save-raw      a file every raw reply is appended to        (none)
 //   --memory        a directory holding lessons.jsonl and/or facts.txt (docs/memory.md): editing a unit, the prompt gets the person's facts and,
@@ -357,7 +357,7 @@ fn review_phase[&h, &f, &n, &c, &i, &r1, &r2, &r3, &r4, &r5, &r6, &e, &r7, &r8, 
         }
         borrow asked as &pr in {
             if local {
-                body = ollama.request_body(heap, model, num_ctx, max_tokens, "", buffer.bytes(pr));
+                body = ollama.request_body(heap, model, num_ctx, max_tokens, effort, "", buffer.bytes(pr));
             } else {
                 body = anthropic.request_body(heap, model, max_tokens, "", buffer.bytes(pr), thinking, effort);
             }
@@ -547,6 +547,32 @@ fn review_phase[&h, &f, &n, &c, &i, &r1, &r2, &r3, &r4, &r5, &r6, &e, &r7, &r8, 
 
 // The bound for the round after one that was cut off by it: doubled, at most 32000 (never lowered). A model that thinks first can use the whole bound
 // before its first byte of answer (a plan, a patch); asking again with the same bound only repeats that.
+// Write the file the answer made (docs/weak-models.md 3.1). In a project unit (`unit`: the driver gave a task, and every unit's task says the
+// file has no main), a `main` the answer added to a file that had none is taken out first, and the standard error says so: the acceptance
+// check brings its own `main`, and a second one is a refusal the model's code did not earn. Anything else is written as it is.
+fn write_unit[&h, &f, &i, &p, &s, &n](heap: &!h Heap, fs: &f Fs(""), io: &!i Io, project: &p [byte], source: &s [byte], new: &n [byte], unit: bool) -> [heap, fs_write(""), err_write] int {
+    if unit {
+        let (had, hrep, hcode) = splice.remove_items(heap, source, "fn main");
+        buffer.drop(heap, had);
+        buffer.drop(heap, hrep);
+        if hcode != 0 {
+            let (out, orep, ocode) = splice.remove_items(heap, new, "fn main");
+            buffer.drop(heap, orep);
+            if ocode == 0 {
+                io.error_all(io, "cancho-agent: the sample added a `main` to a unit's file, which has none: taken out\n");
+                borrow out as &oq in {
+                    fs_write(fs, project, buffer.bytes(oq));
+                }
+                buffer.drop(heap, out);
+                return 1;
+            }
+            buffer.drop(heap, out);
+        }
+    }
+    fs_write(fs, project, new);
+    return 0;
+}
+
 fn grown_bound(bound: int) -> [] int {
     if bound >= 32000 {
         return bound;
@@ -688,6 +714,8 @@ fn go[&h, &f, &n, &c, &i, &g](heap: &!h Heap, fs: &f Fs(""), net: &n Net(""), cl
     var source = buffer.empty(heap, 16);
     var source_ok = true;
     var task = buffer.empty(heap, 16);
+    // a project unit: the driver gave a task (docs/weak-models.md 3.1)
+    var unit = false;
     var feedback = buffer.empty(heap, 16);
     var guide = buffer.empty(heap, 16);
     var guide_ok = true;
@@ -719,6 +747,7 @@ fn go[&h, &f, &n, &c, &i, &g](heap: &!h Heap, fs: &f Fs(""), net: &n Net(""), cl
         borrow task_path as &tp in {
             buffer.drop(heap, task);
             let (t, ok) = slurp(heap, fs, buffer.bytes(tp), 65536);
+            unit = ok;
             task = t;
         }
         borrow feedback_path as &fp in {
@@ -777,7 +806,7 @@ fn go[&h, &f, &n, &c, &i, &g](heap: &!h Heap, fs: &f Fs(""), net: &n Net(""), cl
     }
     if key_ok && key_present && roots_ok && primer_ok && source_ok && guide_ok && rguide_ok && task_ok {
         // consumed: it drops all six
-        return ask_and_write(heap, fs, net, clock, io, args, project, model, host, ip, port, secure, local, num_ctx, max_tokens, thinking, effort, plan_mode, rounds, review_on, patch_out, change_out, key_raw, roots, primer, guide, rguide, source, task, feedback);
+        return ask_and_write(heap, fs, net, clock, io, args, project, model, host, ip, port, secure, local, num_ctx, max_tokens, thinking, effort, plan_mode, rounds, review_on, patch_out, change_out, unit, key_raw, roots, primer, guide, rguide, source, task, feedback);
     }
     if key_ok == false {
         say(io, "cannot read --key-file");
@@ -825,7 +854,7 @@ fn make_body[&h, &m, &y, &s, &p, &g, &r, &w, &k, &f](heap: &!h Heap, local: bool
     borrow asked as &ar in {
         buffer.drop(heap, body);
         if local {
-            body = ollama.request_body(heap, model, num_ctx, max_tokens, primer, buffer.bytes(ar));
+            body = ollama.request_body(heap, model, num_ctx, max_tokens, effort, primer, buffer.bytes(ar));
         } else {
             body = anthropic.request_body(heap, model, max_tokens, primer, buffer.bytes(ar), thinking, effort);
         }
@@ -836,7 +865,7 @@ fn make_body[&h, &m, &y, &s, &p, &g, &r, &w, &k, &f](heap: &!h Heap, local: bool
 
 // Up to `rounds` samples: a reply without a program, or cut off, is retried and
 // never written over the project.
-fn ask_and_write[&h, &f, &n, &c, &i, &g, &p, &m, &o, &q, &y, &s](heap: &!h Heap, fs: &f Fs(""), net: &n Net(""), clock: &c Clock, io: &!i Io, args: &g Args, project: &p [byte], model: &m [byte], host: &o [byte], ip: &q [byte], port: int, secure: bool, local: bool, num_ctx: int, max_tokens: int, thinking: &y [byte], effort: &s [byte], plan_mode: bool, rounds: int, review_on: bool, patch_out: bool, change_out: bool, key_raw: buffer.Buffer, roots: buffer.Buffer, primer: buffer.Buffer, guide: buffer.Buffer, rguide: buffer.Buffer, source: buffer.Buffer, task: buffer.Buffer, feedback0: buffer.Buffer) -> [heap, fs_read(""), fs_write(""), net_out(""), conn_read, conn_write, poll, clock, err_write, args] int {
+fn ask_and_write[&h, &f, &n, &c, &i, &g, &p, &m, &o, &q, &y, &s](heap: &!h Heap, fs: &f Fs(""), net: &n Net(""), clock: &c Clock, io: &!i Io, args: &g Args, project: &p [byte], model: &m [byte], host: &o [byte], ip: &q [byte], port: int, secure: bool, local: bool, num_ctx: int, max_tokens: int, thinking: &y [byte], effort: &s [byte], plan_mode: bool, rounds: int, review_on: bool, patch_out: bool, change_out: bool, unit: bool, key_raw: buffer.Buffer, roots: buffer.Buffer, primer: buffer.Buffer, guide: buffer.Buffer, rguide: buffer.Buffer, source: buffer.Buffer, task: buffer.Buffer, feedback0: buffer.Buffer) -> [heap, fs_read(""), fs_write(""), net_out(""), conn_read, conn_write, poll, clock, err_write, args] int {
     var feedback = feedback0;
     // The bound on one answer. A reply (a plan, a patch) cut off by it is asked again with the bound doubled (at most 32000): a model that thinks first can spend the
     // whole bound before the first byte of the plan (the `semver` plan failed three rounds of three with 16000 tokens of thinking and no JSON).
@@ -1218,6 +1247,8 @@ fn ask_and_write[&h, &f, &n, &c, &i, &g, &p, &m, &o, &q, &y, &s](heap: &!h Heap,
                                         } else {
                                         var pa = 0 - 1;
                                         var pz = 0 - 1;
+                                        // whole-file mode, an answer with code and no `edition` line: a patch (docs/weak-models.md 3.1)
+                                        var bare = false;
                                         if cut == false {
                                             if change_out {
                                                 let (a, z) = splice.envelope_span(buffer.bytes(xr));
@@ -1231,13 +1262,19 @@ fn ask_and_write[&h, &f, &n, &c, &i, &g, &p, &m, &o, &q, &y, &s](heap: &!h Heap,
                                                 let (a, z) = reply.program_span(buffer.bytes(xr));
                                                 pa = a;
                                                 pz = z;
+                                                if a < 0 && reply.has_code(buffer.bytes(xr)) {
+                                                    let (b, y) = splice.patch_span(buffer.bytes(xr));
+                                                    pa = b;
+                                                    pz = y;
+                                                    bare = b >= 0;
+                                                }
                                             }
                                         }
                                         // a patch is spliced into the file as it was read; the new file, the notes and the code
                                         var newfile = buffer.empty(heap, 16);
                                         var srep = buffer.empty(heap, 16);
                                         var scode = 0;
-                                        if patch_out && pa >= 0 {
+                                        if (patch_out || bare) && pa >= 0 {
                                             borrow source as &sb in {
                                                 let (nf, sr, sc) = splice.splice(heap, buffer.bytes(sb), buffer.bytes(xr)[pa..pz]);
                                                 buffer.drop(heap, newfile);
@@ -1339,8 +1376,27 @@ fn ask_and_write[&h, &f, &n, &c, &i, &g, &p, &m, &o, &q, &y, &s](heap: &!h Heap,
                                                     io.error_all(io, buffer.bytes(sq));
                                                 }
                                             } else {
-                                                borrow newfile as &nq in {
-                                                    fs_write(fs, project, buffer.bytes(nq));
+                                                borrow source as &sm1 in {
+                                                    borrow newfile as &nq in {
+                                                        write_unit(heap, fs, io, project, buffer.bytes(sm1), buffer.bytes(nq), unit);
+                                                    }
+                                                }
+                                                rc = 0;
+                                                finished = true;
+                                            }
+                                        } else if bare {
+                                            if scode != 0 {
+                                                gave = 13;
+                                                io.error_all(io, "cancho-agent: a sample has code but no `edition N;` line, and as a patch it could not be spliced into the file:\n");
+                                                borrow srep as &sq2 in {
+                                                    io.error_all(io, buffer.bytes(sq2));
+                                                }
+                                            } else {
+                                                io.error_all(io, "cancho-agent: a sample has code but no `edition N;` line: spliced into the file as a patch\n");
+                                                borrow source as &sm2 in {
+                                                    borrow newfile as &nq2 in {
+                                                        write_unit(heap, fs, io, project, buffer.bytes(sm2), buffer.bytes(nq2), unit);
+                                                    }
                                                 }
                                                 rc = 0;
                                                 finished = true;
@@ -1358,8 +1414,10 @@ fn ask_and_write[&h, &f, &n, &c, &i, &g, &p, &m, &o, &q, &y, &s](heap: &!h Heap,
                                                 var file = buffer.empty(heap, z - a + 2);
                                                 file = buffer.append(heap, file, buffer.bytes(xr)[a..z]);
                                                 file = buffer.push(heap, file, byte_of(10));
-                                                borrow file as &fr in {
-                                                    fs_write(fs, project, buffer.bytes(fr));
+                                                borrow source as &sm3 in {
+                                                    borrow file as &fr in {
+                                                        write_unit(heap, fs, io, project, buffer.bytes(sm3), buffer.bytes(fr), unit);
+                                                    }
                                                 }
                                                 buffer.drop(heap, file);
                                                 rc = 0;
