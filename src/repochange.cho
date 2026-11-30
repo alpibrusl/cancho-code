@@ -275,11 +275,13 @@ fn slurp_any[&h, &x, &c, &f, &p](heap: &!h Heap, exec: &x Exec(""), clock: &c Cl
 
 // The selection (`selection.select`) of the whole bundle (`WORKDIR/bundle.all`) for the request, from what `cancho ids --edges` said (`WORKDIR/edges.json`):
 // written as `WORKDIR/bundle.src`, with the functions whose body is not shown in `WORKDIR/bundle.hidden`. Level 0 first, level 1 when that is over `most`
-// bytes. 0 and the line that says it (`[CHANGE_SELECTION]<TAB>seeds<TAB>bytes<TAB>level`); or 1: over `most` at level 1 too, 2: the request names nothing
+// bytes. 0 and the line that says it (`[CHANGE_SELECTION]<TAB>seeds<TAB>bytes<TAB>level`); or 1: over `most` at level 1 too (the line is then the size of that
+// selection, in bytes), 2: the request names nothing
 // of the repository, 3: the two files cannot be read or the second is not that JSON.
 fn select_bundle[&h, &x, &c, &z, &w, &q, &u](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, fs: &z Fs(""), wd: &w [byte], request: &q [byte], touch: &u [byte], most: int, by: &static [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write("")] (int, buffer.Buffer) {
     var line = buffer.empty(heap, 64);
     var status = 3;
+    var over = 0;
     let all_path = cat3(heap, wd, "/bundle.all", "");
     let edges_path = cat3(heap, wd, "/edges.json", "");
     let src_path = cat3(heap, wd, "/bundle.src", "");
@@ -302,6 +304,7 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u](heap: &!h Heap, exec: &x Exec(""), 
                                         status = 2;
                                     } else if len(buffer.bytes(sr)) > most {
                                         status = 1;
+                                        over = len(buffer.bytes(sr));
                                     } else {
                                         borrow src_path as &sp in {
                                             fs_write(fs, buffer.bytes(sp), buffer.bytes(sr));
@@ -325,6 +328,20 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u](heap: &!h Heap, exec: &x Exec(""), 
                             buffer.drop(heap, shown);
                             buffer.drop(heap, hidden);
                             level = level + 1;
+                        }
+                        if status == 1 {
+                            // how big, the limit, and what each name between backticks costs alone (docs/repo-patch.md, "Selection only")
+                            line = buffer.push_nat(heap, line, over);
+                            line = buffer.append(heap, line, " bytes; the limit is ");
+                            line = buffer.push_nat(heap, line, most);
+                            let costs = selection.name_costs(heap, buffer.bytes(er), buffer.bytes(ar), request, 12);
+                            borrow costs as &cr in {
+                                if len(buffer.bytes(cr)) > 0 {
+                                    line = buffer.append(heap, line, "; each name between backticks, selected alone: ");
+                                    line = buffer.append(heap, line, buffer.bytes(cr));
+                                }
+                            }
+                            buffer.drop(heap, costs);
                         }
                     }
                 }
@@ -1419,11 +1436,29 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx](
         } else if made == 4 {
             status = 2;
         } else if made == 5 {
-            io.error_all(io, "[CHANGE_ERROR]\tbundle-too-large\t-\tsrc/ and tests/ are too big to be shown whole, and the selection for this request (what it names, what that refers to, what refers to it, and the signatures of the rest) is still over the limit of --max-bundle: name less in the request\n");
+            var m5 = buffer.append(heap, buffer.empty(heap, 320), "[CHANGE_ERROR]\tbundle-too-large\t-\tsrc/ and tests/ are too big to be shown whole, and the selection for this request (what it names, what that refers to, what refers to it, and the signatures of the rest) is still over the limit of --max-bundle (");
+            borrow chosen as &c5 in {
+                m5 = buffer.append(heap, m5, buffer.bytes(c5));
+            }
+            m5 = buffer.append(heap, m5, "): name less in the request\n");
+            borrow m5 as &m5r in {
+                io.error_all(io, buffer.bytes(m5r));
+            }
+            buffer.drop(heap, m5);
             status = 2;
         } else if made == 6 {
             io.error_all(io, "[CHANGE_ERROR]\tselection-empty\t-\tsrc/ and tests/ are too big to be shown whole, and the request names no function, type or file of src/: name one in the request, or give --touch NAME,NAME\n");
             status = 2;
+        } else if attempts == 0 {
+            // `--select-only yes` (docs/repo-patch.md, "Selection only"): the selection is the answer; no model is called
+            if selected == false {
+                say(heap, io, fs, buffer.bytes(lg), "[CHANGE_SELECTION]\twhole\n");
+            }
+            borrow chosen as &chr0 in {
+                say(heap, io, fs, buffer.bytes(lg), buffer.bytes(chr0));
+            }
+            say(heap, io, fs, buffer.bytes(lg), "[CHANGE_VERDICT]\tselected\n");
+            status = 0;
         } else {
             borrow chosen as &chr in {
                 say(heap, io, fs, buffer.bytes(lg), buffer.bytes(chr));
@@ -1621,7 +1656,7 @@ fn digits_of[&a](text: &a [byte]) -> [] int {
 }
 
 fn known[&a](name: &a [byte]) -> [] bool {
-    return bytes.equal(name, "--repo") || bytes.equal(name, "--change") || bytes.equal(name, "--kind") || bytes.equal(name, "--checker") || bytes.equal(name, "--work") || bytes.equal(name, "--agent") || bytes.equal(name, "--provider") || bytes.equal(name, "--model") || bytes.equal(name, "--attempts") || bytes.equal(name, "--agent-seconds") || bytes.equal(name, "--test-seconds") || bytes.equal(name, "--max-files") || bytes.equal(name, "--max-bytes") || bytes.equal(name, "--constraints") || bytes.equal(name, "--touch") || bytes.equal(name, "--max-bundle") || bytes.equal(name, "--script-tests");
+    return bytes.equal(name, "--repo") || bytes.equal(name, "--change") || bytes.equal(name, "--kind") || bytes.equal(name, "--checker") || bytes.equal(name, "--work") || bytes.equal(name, "--agent") || bytes.equal(name, "--provider") || bytes.equal(name, "--model") || bytes.equal(name, "--attempts") || bytes.equal(name, "--agent-seconds") || bytes.equal(name, "--test-seconds") || bytes.equal(name, "--max-files") || bytes.equal(name, "--max-bytes") || bytes.equal(name, "--constraints") || bytes.equal(name, "--touch") || bytes.equal(name, "--max-bundle") || bytes.equal(name, "--script-tests") || bytes.equal(name, "--select-only");
 }
 
 fn opt[&g](g: &g Args, name: &static [byte]) -> [args] &static [byte] {
@@ -1712,6 +1747,15 @@ pub fn go[&h, &x, &c, &i, &z, &g](heap: &!h Heap, exec: &x Exec(""), clock: &c C
     if good && (bytes.starts_with(repo, wd) || bytes.starts_with(wd, repo)) {
         io.error_all(io, "cancho-build --repo: the work directory and the repository may not contain one another: the copy is made inside the work directory\n");
         good = false;
+    }
+    // `--select-only yes`: the run stops after the selection (no model is called); `run` is given 0 attempts for it
+    let select_only = bytes.equal(opt(g, "--select-only"), "yes");
+    if good && len(opt(g, "--select-only")) > 0 && select_only == false {
+        io.error_all(io, "cancho-build --repo: --select-only takes yes\n");
+        good = false;
+    }
+    if select_only {
+        attempts = 0;
     }
     let cpath = opt(g, "--constraints");
     if good && len(cpath) > 0 && absolute_plain(cpath) == false {

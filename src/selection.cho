@@ -511,3 +511,51 @@ pub fn touched_hidden[&h, &r, &d](heap: &!h Heap, records: &r [byte], hidden: &d
     }
     return out;
 }
+
+// What each name between backticks costs, for a request whose selection is over the limit (`bundle-too-large`): each span of `quoted` that
+// names something, selected alone at level 1, as "`name` BYTES" joined by ", ", in the request's order, each name once, at most `most_names` of them. A span
+// that names nothing is left out. It tells whoever narrows the request which name brings in the most (cancho-forge docs/request-writer.md
+// section 16).
+pub fn name_costs[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], request: &q [byte], most_names: int) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, 128);
+    let spans = quoted(heap, request);
+    borrow spans as &sp in {
+        let all = buffer.bytes(sp);
+        var p = 0;
+        var n = 0;
+        while p < len(all) && n < most_names {
+            var e = p;
+            while e < len(all) && int_of(all[e]) != 10 {
+                e = e + 1;
+            }
+            let name = all[p..e];
+            var one = buffer.push(heap, buffer.empty(heap, len(name) + 2), byte_of(96));
+            one = buffer.append(heap, one, name);
+            one = buffer.push(heap, one, byte_of(96));
+            borrow one as &or in {
+                var again = false;
+                borrow out as &ob in {
+                    again = bytes.find(buffer.bytes(ob), buffer.bytes(or)) >= 0;
+                }
+                let (shown, hidden, seeds) = select(heap, edges, bundle, buffer.bytes(or), "", 1);
+                if seeds > 0 && again == false {
+                    if n > 0 {
+                        out = buffer.append(heap, out, ", ");
+                    }
+                    out = buffer.append(heap, out, buffer.bytes(or));
+                    out = buffer.push(heap, out, byte_of(32));
+                    borrow shown as &shr in {
+                        out = buffer.push_nat(heap, out, len(buffer.bytes(shr)));
+                    }
+                    n = n + 1;
+                }
+                buffer.drop(heap, shown);
+                buffer.drop(heap, hidden);
+            }
+            buffer.drop(heap, one);
+            p = e + 1;
+        }
+    }
+    buffer.drop(heap, spans);
+    return out;
+}
