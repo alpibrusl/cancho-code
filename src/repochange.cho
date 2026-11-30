@@ -329,6 +329,20 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u](heap: &!h Heap, exec: &x Exec(""), 
                             buffer.drop(heap, hidden);
                             level = level + 1;
                         }
+                        if status == 1 {
+                            // how big, the limit, and what each name between backticks costs alone (docs/repo-patch.md, "Selection only")
+                            line = buffer.push_nat(heap, line, over);
+                            line = buffer.append(heap, line, " bytes; the limit is ");
+                            line = buffer.push_nat(heap, line, most);
+                            let costs = selection.name_costs(heap, buffer.bytes(er), buffer.bytes(ar), request, 12);
+                            borrow costs as &cr in {
+                                if len(buffer.bytes(cr)) > 0 {
+                                    line = buffer.append(heap, line, "; each name between backticks, selected alone: ");
+                                    line = buffer.append(heap, line, buffer.bytes(cr));
+                                }
+                            }
+                            buffer.drop(heap, costs);
+                        }
                     }
                 }
             }
@@ -339,9 +353,6 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u](heap: &!h Heap, exec: &x Exec(""), 
     buffer.drop(heap, all_path);
     buffer.drop(heap, edges_path);
     buffer.drop(heap, src_path);
-    if status == 1 {
-        line = buffer.push_nat(heap, line, over);
-    }
     buffer.drop(heap, hidden_path);
     return (status, line);
 }
@@ -1429,8 +1440,6 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx](
             borrow chosen as &c5 in {
                 m5 = buffer.append(heap, m5, buffer.bytes(c5));
             }
-            m5 = buffer.append(heap, m5, " bytes; the limit is ");
-            m5 = buffer.push_nat(heap, m5, most);
             m5 = buffer.append(heap, m5, "): name less in the request\n");
             borrow m5 as &m5r in {
                 io.error_all(io, buffer.bytes(m5r));
