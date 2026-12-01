@@ -57,6 +57,133 @@ pub fn proper[&r](request: &r [byte]) -> [] &r [byte] {
     return request[from..len(request)];
 }
 
+// The lines of the request that are not in an out-of-scope part (docs/repo-patch.md, "A selection", item 2): a requester who writes what is left
+// for later ("Out of scope: any change to `std.dirs.list`") names it to exclude it, and a name there is not a seed. Measured in cancho-forge's
+// R-12 (docs/request-writer.md section 27): two requests were `bundle-too-large` only for the names of their out-of-scope paragraphs.
+//   opens   a line that starts, after spaces, an optional heading mark and an optional `**` or `__`, with the words `out of scope` (any case, a `-`
+//           for either space), followed by the end of the line, a closing `**` or `__`, or a byte that is not a letter, digit or `_`
+//   ends    a part opened by a heading at the next heading; any other at the next heading or at the first line after a blank line that is neither
+//           blank nor a list item (a loose list stays in the part)
+//   fences  a line inside a code fence (three backticks or tildes) opens and ends nothing
+pub fn in_scope[&h, &r](heap: &!h Heap, request: &r [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, len(request) + 1);
+    // 0: in scope; 1: an out-of-scope paragraph and its list; 2: an out-of-scope section under a heading
+    var state = 0;
+    var blank = false;
+    var fence = false;
+    var i = 0;
+    while i < len(request) {
+        var e = i;
+        while e < len(request) && int_of(request[e]) != 10 {
+            e = e + 1;
+        }
+        let line = request[i..e];
+        let bare = len(bytes.trim(line)) == 0;
+        if fence == false {
+            if state == 2 && is_heading(line) {
+                state = 0;
+            } else if state == 1 && (is_heading(line) || blank && bare == false && is_item(line) == false) {
+                state = 0;
+            }
+            if state == 0 && opens_out_of_scope(line) {
+                state = 1;
+                if is_heading(line) {
+                    state = 2;
+                }
+                blank = false;
+            }
+        }
+        if state == 1 && bare {
+            blank = true;
+        } else if state == 1 {
+            blank = false;
+        }
+        if is_fence(line) {
+            fence = fence == false;
+        }
+        if state == 0 {
+            out = buffer.append(heap, out, line);
+            out = buffer.push(heap, out, byte_of(10));
+        }
+        i = e + 1;
+    }
+    return out;
+}
+
+// Where a line's text starts after spaces and tabs.
+fn indent_end[&l](line: &l [byte]) -> [] int {
+    var p = 0;
+    while p < len(line) && (int_of(line[p]) == 32 || int_of(line[p]) == 9) {
+        p = p + 1;
+    }
+    return p;
+}
+
+// After a heading mark at `p` (one to six `#` and a space or more), or `p` when there is none.
+fn after_heading_mark[&l](line: &l [byte], p: int) -> [] int {
+    var q = p;
+    while q < len(line) && int_of(line[q]) == 35 {
+        q = q + 1;
+    }
+    if q == p || q - p > 6 || q >= len(line) || int_of(line[q]) != 32 {
+        return p;
+    }
+    while q < len(line) && int_of(line[q]) == 32 {
+        q = q + 1;
+    }
+    return q;
+}
+
+// A markdown heading: one to six `#` and a space, at the start of the line.
+fn is_heading[&l](line: &l [byte]) -> [] bool {
+    return after_heading_mark(line, 0) > 0;
+}
+
+// A list item: `- `, `* `, `+ `, or digits and `. ` or `) `, after spaces.
+fn is_item[&l](line: &l [byte]) -> [] bool {
+    let p = indent_end(line);
+    if p + 1 < len(line) && int_of(line[p + 1]) == 32 && (int_of(line[p]) == 45 || int_of(line[p]) == 42 || int_of(line[p]) == 43) {
+        return true;
+    }
+    var q = p;
+    while q < len(line) && int_of(line[q]) >= 48 && int_of(line[q]) <= 57 {
+        q = q + 1;
+    }
+    return q > p && q + 1 < len(line) && (int_of(line[q]) == 46 || int_of(line[q]) == 41) && int_of(line[q + 1]) == 32;
+}
+
+// A code fence: three backticks or three tildes after spaces.
+fn is_fence[&l](line: &l [byte]) -> [] bool {
+    let p = indent_end(line);
+    return bytes.starts_with(line[p..len(line)], "```") || bytes.starts_with(line[p..len(line)], "~~~");
+}
+
+// Does the line open an out-of-scope part (`in_scope`)?
+fn opens_out_of_scope[&l](line: &l [byte]) -> [] bool {
+    var p = after_heading_mark(line, indent_end(line));
+    if bytes.starts_with(line[p..len(line)], "**") || bytes.starts_with(line[p..len(line)], "__") {
+        p = p + 2;
+    }
+    let words = "out of scope";
+    if p + len(words) > len(line) {
+        return false;
+    }
+    var k = 0;
+    while k < len(words) {
+        var c = int_of(line[p + k]);
+        if c >= 65 && c <= 90 {
+            c = c + 32;
+        }
+        let w = int_of(words[k]);
+        if c != w && (w != 32 || c != 45) {
+            return false;
+        }
+        k = k + 1;
+    }
+    let rest = line[p + len(words)..len(line)];
+    return len(rest) == 0 || bytes.starts_with(rest, "**") || bytes.starts_with(rest, "__") || ident_byte(int_of(rest[0])) == false;
+}
+
 // Is `word` in `text` as a whole word (not inside a longer name)?
 pub fn has_word[&t, &w](text: &t [byte], word: &w [byte]) -> [] bool {
     let n = len(word);
@@ -207,6 +334,64 @@ fn mark[&e, &t, &d, &q, &u](edges: &e [byte], t: &t [int], arr: int, n: int, d: 
     return seeds;
 }
 
+// Is the declaration `name` of `file` chosen by a `--select-from` list (docs/repo-patch.md, "A retry's selection"): a line that is `file`, or
+// `file<TAB>name`? With `name` empty: is `file` listed whole?
+fn chosen[&l, &f, &n](list: &l [byte], file: &f [byte], name: &n [byte]) -> [] bool {
+    var i = 0;
+    while i < len(list) {
+        var e = i;
+        while e < len(list) && int_of(list[e]) != 10 {
+            e = e + 1;
+        }
+        let line = bytes.trim(list[i..e]);
+        if bytes.equal(line, file) {
+            return true;
+        }
+        if len(name) > 0 && len(line) == len(file) + 1 + len(name) && bytes.starts_with(line, file) && int_of(line[len(file)]) == 9 && bytes.ends_with(line, name) {
+            return true;
+        }
+        i = e + 1;
+    }
+    return false;
+}
+
+// `mark` for a `--select-from` list: a seed is a declaration the list chooses or a name of `touch`; the request names nothing and nothing is near.
+fn mark_listed[&e, &t, &d, &l, &u](edges: &e [byte], t: &t [int], arr: int, n: int, d: &!d [int], list: &l [byte], touch: &u [byte]) -> [] int {
+    var node = arr + 1;
+    var seeds = 0;
+    var i = 0;
+    while i < n {
+        d[2 * i] = node;
+        d[2 * i + 1] = 0;
+        let name = text_of(edges, t, node, "name");
+        if chosen(list, text_of(edges, t, node, "file"), name) || listed(touch, name) {
+            d[2 * i + 1] = 1;
+            seeds = seeds + 1;
+        }
+        node = json.skip(t, node);
+        i = i + 1;
+    }
+    return seeds;
+}
+
+// The `bundle.files` lines of a file of the sources the compiler described: `path` when no function of it was hidden, else `path<TAB>name` for each
+// declaration shown because it is a seed or near.
+fn files_of[&h, &e, &t, &d, &p](heap: &!h Heap, files: buffer.Buffer, edges: &e [byte], t: &t [int], d: &d [int], n: int, path: &p [byte], whole: bool) -> [heap] buffer.Buffer {
+    var out = files;
+    if whole {
+        out = buffer.append(heap, out, path);
+        return buffer.push(heap, out, byte_of(10));
+    }
+    var i = 0;
+    while i < n {
+        if d[2 * i + 1] > 0 && bytes.equal(text_of(edges, t, d[2 * i], "file"), path) {
+            out = hide(heap, out, path, text_of(edges, t, d[2 * i], "name"));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
 // The byte after `lines` more line ends from `pos`.
 fn after_lines[&b](body: &b [byte], pos: int, lines: int) -> [] int {
     var p = pos;
@@ -350,10 +535,12 @@ fn outline_section[&h, &p, &b](heap: &!h Heap, out: buffer.Buffer, hid: buffer.B
     return (shown, hidden);
 }
 
-// The sections of `bundle`, each as the selection shows it.
-fn sections[&h, &e, &t, &d, &b](heap: &!h Heap, edges: &e [byte], t: &t [int], d: &d [int], n: int, bundle: &b [byte], level: int) -> [heap] (buffer.Buffer, buffer.Buffer) {
+// The sections of `bundle`, each as the selection shows it, and what of them is shown in full (`bundle.files`). A file `list` names whole is shown
+// whole (`--select-from`).
+fn sections[&h, &e, &t, &d, &b, &l](heap: &!h Heap, edges: &e [byte], t: &t [int], d: &d [int], n: int, bundle: &b [byte], level: int, list: &l [byte]) -> [heap] (buffer.Buffer, buffer.Buffer, buffer.Buffer) {
     var shown = buffer.empty(heap, len(bundle) / 4 + 64);
     var hidden = buffer.empty(heap, 64);
+    var files = buffer.empty(heap, 64);
     var i = 0;
     while i < len(bundle) {
         // a header line, then the text up to the next header
@@ -390,11 +577,24 @@ fn sections[&h, &e, &t, &d, &b](heap: &!h Heap, edges: &e [byte], t: &t [int], d
                 // a script test: the bundle already holds what is to be shown of it (`repochange.make_bundle`)
                 shown = buffer.append(heap, shown, body);
             } else if described {
+                var before = 0;
+                borrow hidden as &hb in {
+                    before = len(buffer.bytes(hb));
+                }
                 let (s2, h2) = source_section(heap, shown, hidden, edges, t, d, n, path, body, level);
                 shown = s2;
                 hidden = h2;
+                var after = 0;
+                borrow hidden as &ha in {
+                    after = len(buffer.bytes(ha));
+                }
+                files = files_of(heap, files, edges, t, d, n, path, after == before);
             } else if bytes.starts_with(path, "tests/") && test_wanted(edges, t, d, n, path, body) {
                 shown = buffer.append(heap, shown, body);
+                files = files_of(heap, files, edges, t, d, n, path, true);
+            } else if chosen(list, path, "") {
+                shown = buffer.append(heap, shown, body);
+                files = files_of(heap, files, edges, t, d, n, path, true);
             } else {
                 let (s2, h2) = outline_section(heap, shown, hidden, path, body);
                 shown = s2;
@@ -403,15 +603,19 @@ fn sections[&h, &e, &t, &d, &b](heap: &!h Heap, edges: &e [byte], t: &t [int], d
         }
         i = z;
     }
-    return (shown, hidden);
+    return (shown, hidden, files);
 }
 
-// The selection of `bundle` for `request`: what is shown, the functions whose body is not (`path<TAB>name` lines), and how many seeds there are (0:
-// the request names nothing of the repository, and nothing is shown; -1: `edges` is not what `cancho ids --edges` writes).
-pub fn select[&h, &e, &b, &q, &u](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], request: &q [byte], touch: &u [byte], level: int) -> [heap] (buffer.Buffer, buffer.Buffer, int) {
+// The selection of `bundle` for `request`: what is shown, the functions whose body is not (`path<TAB>name` lines), what is shown in full
+// (`bundle.files` lines), and how many seeds there are (0: the request names nothing of the repository, and nothing is shown; -1: `edges` is not
+// what `cancho ids --edges` writes). Only the request's lines outside its out-of-scope parts name (`in_scope`). With a `--select-from` `list`
+// (not empty), the list and `touch` choose the seeds and the request is not read (docs/repo-patch.md, "A retry's selection").
+pub fn select[&h, &e, &b, &q, &u, &l](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], whole_request: &q [byte], touch: &u [byte], level: int, list: &l [byte]) -> [heap] (buffer.Buffer, buffer.Buffer, buffer.Buffer, int) {
     var shown = buffer.empty(heap, 16);
     var hidden = buffer.empty(heap, 16);
+    var files = buffer.empty(heap, 16);
     var seeds = 0 - 1;
+    let scoped = in_scope(heap, whole_request);
     let tape = box_slice(heap, json.tape_len(edges), 0);
     borrow mut tape as &!tw in {
         let t = contents(tw);
@@ -421,32 +625,39 @@ pub fn select[&h, &e, &b, &q, &u](heap: &!h Heap, edges: &e [byte], bundle: &b [
             let info = box_slice(heap, 2 * n + 2, 0);
             borrow mut info as &!iw in {
                 let d = contents(iw);
-                // three readings of the request, the first that names something: the declarations named between backticks; those and the
-                // files named between backticks; every word of the request
-                let names = quoted(heap, request);
-                borrow names as &nr in {
-                    if mark(edges, t, arr, n, d, buffer.bytes(nr), "", false) > 0 {
-                        seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, false);
-                    } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", true) > 0 {
-                        seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, true);
-                    } else {
-                        seeds = mark(edges, t, arr, n, d, request, touch, true);
+                borrow scoped as &request in {
+                    // three readings of the request, the first that names something: the declarations named between backticks; those and the
+                    // files named between backticks; every word of the request
+                    let names = quoted(heap, buffer.bytes(request));
+                    borrow names as &nr in {
+                        if len(list) > 0 {
+                            seeds = mark_listed(edges, t, arr, n, d, list, touch);
+                        } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", false) > 0 {
+                            seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, false);
+                        } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", true) > 0 {
+                            seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, true);
+                        } else {
+                            seeds = mark(edges, t, arr, n, d, buffer.bytes(request), touch, true);
+                        }
                     }
+                    buffer.drop(heap, names);
                 }
-                buffer.drop(heap, names);
                 if seeds > 0 {
-                    let (s2, h2) = sections(heap, edges, t, d, n, bundle, level);
+                    let (s2, h2, f2) = sections(heap, edges, t, d, n, bundle, level, list);
                     buffer.drop(heap, shown);
                     buffer.drop(heap, hidden);
+                    buffer.drop(heap, files);
                     shown = s2;
                     hidden = h2;
+                    files = f2;
                 }
             }
             unbox_slice(heap, info);
         }
     }
     unbox_slice(heap, tape);
-    return (shown, hidden, seeds);
+    buffer.drop(heap, scoped);
+    return (shown, hidden, files, seeds);
 }
 
 // The names of the `item-not-shown` lines of a report (`[CHANGE_ERROR]<TAB>item-not-shown<TAB>path<TAB>NAME: ...`), added to `touch` with commas.
@@ -518,7 +729,13 @@ pub fn touched_hidden[&h, &r, &d](heap: &!h Heap, records: &r [byte], hidden: &d
 // section 16).
 pub fn name_costs[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], request: &q [byte], most_names: int) -> [heap] buffer.Buffer {
     var out = buffer.empty(heap, 128);
-    let spans = quoted(heap, request);
+    let scoped = in_scope(heap, request);
+    var spans = buffer.empty(heap, 16);
+    borrow scoped as &scr in {
+        buffer.drop(heap, spans);
+        spans = quoted(heap, buffer.bytes(scr));
+    }
+    buffer.drop(heap, scoped);
     borrow spans as &sp in {
         let all = buffer.bytes(sp);
         var p = 0;
@@ -537,7 +754,7 @@ pub fn name_costs[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [
                 borrow out as &ob in {
                     again = bytes.find(buffer.bytes(ob), buffer.bytes(or)) >= 0;
                 }
-                let (shown, hidden, seeds) = select(heap, edges, bundle, buffer.bytes(or), "", 1);
+                let (shown, hidden, files, seeds) = select(heap, edges, bundle, buffer.bytes(or), "", 1, "");
                 if seeds > 0 && again == false {
                     if n > 0 {
                         out = buffer.append(heap, out, ", ");
@@ -551,6 +768,7 @@ pub fn name_costs[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [
                 }
                 buffer.drop(heap, shown);
                 buffer.drop(heap, hidden);
+                buffer.drop(heap, files);
             }
             buffer.drop(heap, one);
             p = e + 1;
@@ -558,4 +776,68 @@ pub fn name_costs[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [
     }
     buffer.drop(heap, spans);
     return out;
+}
+
+// The paths of the sections of `bundle` (`=== FILE <path>` lines), one per line: `bundle.files` of a repository shown whole.
+pub fn paths_of[&h, &b](heap: &!h Heap, bundle: &b [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, 64);
+    var i = 0;
+    while i < len(bundle) {
+        var e = i;
+        while e < len(bundle) && int_of(bundle[e]) != 10 {
+            e = e + 1;
+        }
+        if bytes.starts_with(bundle[i..e], "=== FILE ") {
+            out = buffer.append(heap, out, bundle[i + 9..e]);
+            out = buffer.push(heap, out, byte_of(10));
+        }
+        i = e + 1;
+    }
+    return out;
+}
+
+// The first line of a `--select-from` list that is not `PATH` or `PATH<TAB>NAME` with PATH a section of `bundle` (`select-from-missing`), or
+// nothing. Blank lines are skipped.
+pub fn list_problem[&l, &b](list: &l [byte], bundle: &b [byte]) -> [] &l [byte] {
+    var i = 0;
+    while i < len(list) {
+        var e = i;
+        while e < len(list) && int_of(list[e]) != 10 {
+            e = e + 1;
+        }
+        let line = bytes.trim(list[i..e]);
+        if len(line) > 0 {
+            var tab = 0;
+            while tab < len(line) && int_of(line[tab]) != 9 {
+                tab = tab + 1;
+            }
+            var good = tab > 0 && has_section(bundle, line[0..tab]);
+            var k = tab + 1;
+            while good && k < len(line) {
+                good = ident_byte(int_of(line[k]));
+                k = k + 1;
+            }
+            if good == false || tab + 1 == len(line) {
+                return line;
+            }
+        }
+        i = e + 1;
+    }
+    return list[0..0];
+}
+
+// Does `bundle` have the section `=== FILE <path>`?
+fn has_section[&b, &p](bundle: &b [byte], path: &p [byte]) -> [] bool {
+    var i = 0;
+    while i < len(bundle) {
+        var e = i;
+        while e < len(bundle) && int_of(bundle[e]) != 10 {
+            e = e + 1;
+        }
+        if e - i == len(path) + 9 && bytes.starts_with(bundle[i..e], "=== FILE ") && bytes.equal(bundle[i + 9..e], path) {
+            return true;
+        }
+        i = e + 1;
+    }
+    return false;
 }
