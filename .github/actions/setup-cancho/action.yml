@@ -1,0 +1,46 @@
+name: setup-cancho
+description: The pinned compiler in ~/cancho-bin (cancho and packages/), from the cache or installed; and no core dumps from trapping programs.
+
+runs:
+  using: composite
+  steps:
+    # The gates run hundreds of programs that are meant to trap (a refused mutant, a bounds check that fires). The runner pipes every such
+    # death to systemd-coredump and apport, whatever the core limit says, and the backlog took the machine to a load average near 185: a
+    # unit's tests then missed their 60 seconds and the eval gate's multi plan case ended stuck, 8 runs in 12. A plain core pattern obeys
+    # the limit of 0 the runner already sets, so nothing is collected; measured on six runners: load 1.5, 0 failures.
+    - name: A program that traps leaves no core dump
+      shell: bash
+      run: sudo sysctl -w kernel.core_pattern=core
+
+    # The compiler these sources were written for: the commit in .cancho-rev, the one place to change it.
+    - name: Read the compiler pin
+      id: pin
+      shell: bash
+      run: echo "rev=$(tr -d '[:space:]' < .cancho-rev)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the compiler
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/cancho-bin
+        key: cancho-release-${{ steps.pin.outputs.rev }}-ubuntu-24.04
+
+    - name: Check out cancho
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/checkout@v4
+      with:
+        repository: alpibrusl/cancho
+        ref: ${{ steps.pin.outputs.rev }}
+        path: cancho
+
+    # The released compiler (cancho built by cancho), not a Rust build: the prebuilt binary of the pinned commit,
+    # checked against its published sha256 and the commit it reports (the pinned checkout's scripts/install.sh).
+    # The checkout is only for install.sh and packages/.
+    - name: Install the released cancho
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sh cancho/scripts/install.sh "${{ steps.pin.outputs.rev }}" "$HOME/cancho-inst"
+        mkdir -p ~/cancho-bin
+        cp "$HOME/cancho-inst/bin/cancho" ~/cancho-bin/
+        cp -r cancho/packages ~/cancho-bin/packages
