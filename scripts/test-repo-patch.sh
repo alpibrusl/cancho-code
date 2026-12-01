@@ -38,6 +38,7 @@
 #              `--constraints FILE`: `constraint-keep-names`, `constraint-max-added-items`, `constraint-max-added-lines`, `constraint-only-items`)
 #
 #   scripts/test-repo-patch.sh --mutants   prove the gate can fail: a copy of src/ with one rule broken must be RED, for every rule above (needs python3)
+#   REPOPATCH_SHARD=k/n scripts/test-repo-patch.sh --mutants   only the k-th of n shares of the mutants (CI runs the n shares in parallel)
 #
 # Needs the real cancho as CANCHO and python3 not at all (sh, tar, diff, patch), except for --mutants. Exit 0: every case held.
 set -u
@@ -176,7 +177,21 @@ for name, fn, old, new in M:
     open(p, "w").write(t.replace(old, new))
 # REPOPATCH_MUTANTS=a,b runs only the mutants whose name has one of those words in it (to try new ones; the gate runs them all)
 only = [w for w in os.environ.get("REPOPATCH_MUTANTS", "").split(",") if w]
-open(os.path.join(work, "names"), "w").write("\n".join(m[0] for m in M if not only or any(w in m[0] for w in only)) + "\n")
+names = [m[0] for m in M if not only or any(w in m[0] for w in only)]
+# REPOPATCH_SHARD=k/n runs the k-th of n shares, every n-th mutant from the k-th (CI runs the n shares as parallel jobs, which together
+# run every mutant: one run of them all is longer than a CI job may be)
+shard = os.environ.get("REPOPATCH_SHARD", "")
+if shard:
+    try:
+        k, n = (int(x) for x in shard.split("/"))
+    except ValueError:
+        sys.exit("REPOPATCH_SHARD=%s: wanted k/n, two whole numbers" % shard)
+    if not 1 <= k <= n:
+        sys.exit("REPOPATCH_SHARD=%s: wanted 1 <= k <= n" % shard)
+    names = names[k - 1::n]
+    if not names:
+        sys.exit("REPOPATCH_SHARD=%s: no mutant in this share" % shard)
+open(os.path.join(work, "names"), "w").write("\n".join(names) + "\n")
 PY
     fail=0
     while read -r name; do
