@@ -160,7 +160,7 @@ M = [
  ("unchanged-not-offered", "repochange.cho", "    if unchanged_ok {\n        b = buffer.append", "    if false {\n        b = buffer.append"),
  ("failures-cut-from-the-head", "repochange.cho", 'd = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"', 'd = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"'),
  ("failures-not-kept", "change.cho", "        } else if says_failure(ln) {\n            keep = true;", "        } else if false {\n            keep = true;"),
- ("failures-without-their-set", "change.cho", "            if set_said == false {\n                need", "            if false {\n                need"),
+ ("failures-without-their-set", "change.cho", "b = buffer.append(heap, b, text[set_from..set_to]);", ""),
  ("failures-heading-alone", "change.cho", "                after = 6;", "                after = 0;"),
  ("failures-no-end", "change.cho", "    return buffer.append(heap, b, text[from..len(text)]);\n}\n\n// ---- what a change", "    return b;\n}\n\n// ---- what a change"),
  ("dictated-test-not-offered", "repochange.cho", "A test the request writes out is its writer's proposal", "A test"),
@@ -468,11 +468,12 @@ expect "list: a header line is not a path" "$(lc '=== FILE src/a.cho\n')" "=== F
 fl() { printf "$1" > "$d/fl.txt"; "$G" failures "$d/fl.txt"; }
 ok8='test test_one ... ok\ntest test_two ... ok\ntest test_three ... ok\ntest test_four ... ok\n'
 long="== test version\nrunning 8 tests\n$ok8$ok8\ntest result: ok. 8 passed; 0 failed\n== test problem\nrunning 9 tests\n${ok8}\
-test test_the_405_has_no_allow ... FAILED\n\nfailures:\n\n---- test_the_405_has_no_allow ----\ntrapped: killed by signal 4\n\n\
+test test_the_405_has_no_allow ... FAILED\n\nfailures:\n\n---- test_the_405_has_no_allow ----\nat tests/problem_test.cho:12\ntrapped: killed by signal 4\n\n\
 test result: FAILED. 8 passed; 1 failed\n== test forward\nrunning 3 tests\n$ok8\ntest result: ok. 3 passed; 0 failed\n"
 out=$(fl "$long")
 has "failures: the failing test survives a cut" "$out" "test test_the_405_has_no_allow ... FAILED"
-has "failures: its heading and the trap under it" "$out" "---- test_the_405_has_no_allow ----
+has "failures: its heading and the lines under it" "$out" "---- test_the_405_has_no_allow ----
+at tests/problem_test.cho:12
 trapped: killed by signal 4"
 has "failures: under the set it is in" "$out" "== test problem
 test test_the_405_has_no_allow ... FAILED"
