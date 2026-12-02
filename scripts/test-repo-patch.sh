@@ -30,7 +30,8 @@
 #              (`build-failed`) and `cancho test` (`tests-failed`), a project with no [[test]] is `no-tests`, the base probe of a bug runs the project's
 #              tests, and a cancho.toml with neither table changes nothing; the task names the files each [[test]] set compiles, and a compiler
 #              error is said from its path in the checkout, under a header of its own
-#   scope      the out-of-scope parts of a request name nothing (src/selection.cho `in_scope`, pure and through the driver); `bundle.files`
+#   scope      the out-of-scope parts of a request name nothing (src/selection.cho `in_scope`, pure and through the driver), nor does code it
+#              quotes under "Today:" or "Before:"; `bundle.files`
 #   select     --select-from: a retry's list chooses what is shown in full (`select-from-missing`, `select-from-too-large`, usage)
 #   unchanged  `empty-change` without --allow-unchanged; with it the verdict `unchanged`, exit 0, an empty patch
 #   static     the driver never runs git (no `git` word in its code outside comments)
@@ -171,6 +172,12 @@ M = [
  ("test-sets-not-told", "repochange.cho", '    if len(sets) > 0 {\n        b = buffer.append(heap, b, "Each test set', '    if false {\n        b = buffer.append(heap, b, "Each test set'),
  ("test-sets-any-table", "change.cho", 'in_test = bytes.starts_with(ln, "[[test]]");', 'in_test = bytes.starts_with(ln, "[[");'),
  ("test-sets-one-line-lists", "change.cho", "                        p = line_end(toml, p) - 1;", "                        bad = true;"),
+ ("today-block-read", "selection.cho", "            quoted = true;\n", ""),
+ ("today-block-runs-on", "selection.cho", "        if fence == false {\n            quoted = false;\n        }", ""),
+ ("today-word-not-before", "selection.cho", 'return word_at(line, p, "today") || word_at(line, p, "before");', 'return word_at(line, p, "today");'),
+ ("today-paragraph-start-only", "selection.cho", " || quotes_current(request[near_from..near_to])) {", ") {"),
+ ("today-list-marker-not-skipped", "selection.cho", "    if is_item(rest) {\n        while", "    if false {\n        while"),
+ ("today-block-after-a-block", "selection.cho", "            // a fence introduces nothing: the block after a block is read\n            para_from = i;\n            para_to = e;\n", ""),
  ("dictated-test-not-offered", "repochange.cho", "A test the request writes out is its writer's proposal", "A test"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
@@ -478,6 +485,78 @@ Out of scope: `a`
 expect "scope: a request with no such part is all of it" "$(scope 'Make `double` exact.
 Nothing is out of scope.')" 'Make `double` exact.
 Nothing is out of scope.'
+# a fenced block that quotes the current code ("Today:", "Before:") is not read (selection.in_scope; R-14, tools 69); the code under "After:" is
+expect "scope: a Today block is not read, fences and all" "$(scope 'Fix `keep`.
+
+Today:
+```
+let x = drop_me(1);
+```
+')" 'Fix `keep`.
+
+Today:'
+expect "scope: a Before block with a list marker, bold, lower case and a blank line; the After block is read" "$(scope '2. **before** the fix, it reads:
+
+```cancho
+old_name(x);
+```
+After:
+```cancho
+new_name(x);
+```
+')" '2. **before** the fix, it reads:
+
+After:
+```cancho
+new_name(x);
+```'
+expect "scope: a Today paragraph over two lines; the block after a block, Todays, and a heading Before with tildes" "$(scope '- Today the loop
+  wraps over two lines:
+```
+wrapped(1);
+```
+```
+next_block(2);
+```
+Todays:
+```
+plural(3);
+```
+## Before
+~~~
+heading_quoted(4);
+~~~
+')" '- Today the loop
+  wraps over two lines:
+```
+next_block(2);
+```
+Todays:
+```
+plural(3);
+```
+## Before'
+expect "scope: the line before the fence starts with Today, the paragraph does not" "$(scope 'Fix it.
+Today it reads:
+```
+quoted_here(1);
+```
+')" 'Fix it.
+Today it reads:'
+expect "scope: a name in a Today block and in the prose is read; a Before: line inside a Today block opens nothing" "$(scope 'Today:
+```
+both_here(1);
+```
+Call both_here once.
+Today:
+```
+Before:
+```
+inner_read(2);
+')" 'Today:
+Call both_here once.
+Today:
+inner_read(2);'
 # a --select-from list against a bundle (selection.list_problem)
 printf '=== FILE src/a.cho\nedition 7;\n=== FILE tests/a_test.cho\nedition 7;\n' > "$d/lc-bundle"
 lc() { printf "$1" > "$d/lc-list"; "$G" listcheck "$d/lc-list" "$d/lc-bundle"; }
@@ -1526,6 +1605,18 @@ rp=$(bigrepo); rc=$(newrc); w="$d/w-oos-cost"
 out=$(req="$d/change-oos-cost.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes); expect "out of scope, costs: exit 2" "$?" 2
 has "out of scope, costs: the name in scope" "$out" '`double` '
 hasnt "out of scope, costs: not the one out of scope" "$out" '`half` '
+# a name only in a fenced block that quotes the current code ("Today:") is not a seed (R-14, tools 69: no backticks, so every word names);
+# the same block under another paragraph is read
+printf 'Make double add the number to itself instead of multiplying.\n\nToday:\n```\nlet h = half(x);\n```\n' > "$d/change-today.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-today"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(req="$d/change-today.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500); expect "today block: verdict" "$(verdict "$out")" done
+has "today block: one seed" "$out" "[CHANGE_SELECTION]	1	"
+hasnt "today block: a name only in the quoted code is not shown" "$(cat "$rc/bundle.1")" "return x / 2;"
+has "today block: the model is still given the whole request" "$(cat "$rc/task.1")" "let h = half(x);"
+sed 's/^Today:/Then:/' "$d/change-today.txt" > "$d/change-then.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-then"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(req="$d/change-then.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500); expect "a block under another paragraph: verdict" "$(verdict "$out")" done
+has "a block under another paragraph: its name is shown" "$(cat "$rc/bundle.1")" "return x / 2;"
 # a script test named only out of scope is not shown
 printf 'The program exits 1.\n\nOut of scope: tests/scripts/long.sh stays as it is.\n' > "$d/change-oos-script.txt"
 rp=$(scriptproject); rc=$(newrc); w="$d/w-oos-script"; printf '%s\n%s\n' "$MAIN" "$EXITS" > "$rc/reply.1"

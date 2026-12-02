@@ -65,12 +65,24 @@ pub fn proper[&r](request: &r [byte]) -> [] &r [byte] {
 //   ends    a part opened by a heading at the next heading; any other at the next heading or at the first line after a blank line that is neither
 //           blank nor a list item (a loose list stays in the part)
 //   fences  a line inside a code fence (three backticks or tildes) opens and ends nothing
+// A fenced block that quotes the current code (`quotes_current`: the first line of the paragraph before its opening fence, or the last line before
+// it that is not blank, starts with `Today` or `Before`) is not read either, fences and all: a name only in it does not select, and one also elsewhere in the
+// request still does.
 pub fn in_scope[&h, &r](heap: &!h Heap, request: &r [byte]) -> [heap] buffer.Buffer {
     var out = buffer.empty(heap, len(request) + 1);
     // 0: in scope; 1: an out-of-scope paragraph and its list; 2: an out-of-scope section under a heading
     var state = 0;
     var blank = false;
     var fence = false;
+    var quoted = false;
+    // the first line of the last paragraph before this line (blank lines between are passed over), and whether the next line that is not
+    // blank starts a paragraph
+    var para_from = 0;
+    var para_to = 0;
+    var starts = true;
+    // the last line before this one that is not blank
+    var near_from = 0;
+    var near_to = 0;
     var i = 0;
     while i < len(request) {
         var e = i;
@@ -98,16 +110,78 @@ pub fn in_scope[&h, &r](heap: &!h Heap, request: &r [byte]) -> [heap] buffer.Buf
         } else if state == 1 {
             blank = false;
         }
+        if fence == false && is_fence(line) && (quotes_current(request[para_from..para_to]) || quotes_current(request[near_from..near_to])) {
+            quoted = true;
+        }
         if is_fence(line) {
             fence = fence == false;
         }
-        if state == 0 {
+        if state == 0 && quoted == false {
             out = buffer.append(heap, out, line);
             out = buffer.push(heap, out, byte_of(10));
+        }
+        if fence == false {
+            quoted = false;
+        }
+        if is_fence(line) {
+            // a fence introduces nothing: the block after a block is read
+            para_from = i;
+            para_to = e;
+            starts = true;
+        } else if bare {
+            starts = true;
+        } else if starts {
+            para_from = i;
+            para_to = e;
+            starts = false;
+        }
+        if bare == false {
+            near_from = i;
+            near_to = e;
         }
         i = e + 1;
     }
     return out;
+}
+
+// Does the line introduce a quote of the current code (`in_scope`): after spaces, an optional heading mark, an optional list marker (`- `, `* `,
+// `+ `, `2. `, `2) `) and an optional `**` or `__`, the word `Today` or `Before` in any case, not followed by a letter, digit or `_`? Measured need
+// (cancho-forge R-14, tools 69): a request that quoted the code under "Today:" and "Before:" made a seed of every name in it (`atomic`, `cli`, ...),
+// and its selection was 573,589 bytes against a limit of 400,000.
+fn quotes_current[&l](line: &l [byte]) -> [] bool {
+    var p = after_heading_mark(line, indent_end(line));
+    let rest = line[p..len(line)];
+    if is_item(rest) {
+        while p < len(line) && int_of(line[p]) != 32 {
+            p = p + 1;
+        }
+        while p < len(line) && int_of(line[p]) == 32 {
+            p = p + 1;
+        }
+    }
+    if bytes.starts_with(line[p..len(line)], "**") || bytes.starts_with(line[p..len(line)], "__") {
+        p = p + 2;
+    }
+    return word_at(line, p, "today") || word_at(line, p, "before");
+}
+
+// Is the lower-case `word` at `p` of `line`, in any case, as a whole word?
+fn word_at[&l](line: &l [byte], p: int, word: &static [byte]) -> [] bool {
+    if p + len(word) > len(line) {
+        return false;
+    }
+    var k = 0;
+    while k < len(word) {
+        var c = int_of(line[p + k]);
+        if c >= 65 && c <= 90 {
+            c = c + 32;
+        }
+        if c != int_of(word[k]) {
+            return false;
+        }
+        k = k + 1;
+    }
+    return p + len(word) == len(line) || ident_byte(int_of(line[p + len(word)])) == false;
 }
 
 // Where a line's text starts after spaces and tabs.
