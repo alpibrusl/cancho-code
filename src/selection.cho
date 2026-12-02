@@ -1027,58 +1027,251 @@ pub fn touched_hidden[&h, &r, &d](heap: &!h Heap, records: &r [byte], hidden: &d
     return out;
 }
 
-// What each name between backticks costs, for a request whose selection is over the limit (`bundle-too-large`): each span of `quoted` that
-// names something, selected alone at level 1, as "`name` BYTES" joined by ", ", in the request's order, each name once, at most `most_names` of them. A span
-// that names nothing is left out. It tells whoever narrows the request which name brings in the most (cancho-forge docs/request-writer.md
-// section 16).
-pub fn name_costs[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], request: &q [byte], most_names: int) -> [heap] buffer.Buffer {
+// The spans of `spans` (one a line) between backticks again, a line each, without those equal to `left_out`: a request of the names alone.
+fn only_spans[&h, &s, &n](heap: &!h Heap, spans: &s [byte], left_out: &n [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, len(spans) + 16);
+    var p = 0;
+    while p < len(spans) {
+        var e = p;
+        while e < len(spans) && int_of(spans[e]) != 10 {
+            e = e + 1;
+        }
+        if e > p && (len(left_out) == 0 || bytes.equal(spans[p..e], left_out) == false) {
+            out = buffer.push(heap, out, byte_of(96));
+            out = buffer.append(heap, out, spans[p..e]);
+            out = buffer.push(heap, out, byte_of(96));
+            out = buffer.push(heap, out, byte_of(10));
+        }
+        p = e + 1;
+    }
+    return out;
+}
+
+// The size of the level-1 selection of `request`, or -1 when it names nothing.
+fn size_of[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], request: &q [byte]) -> [heap] int {
+    let (shown, hidden, files, seeds) = select(heap, edges, bundle, request, "", 1, "");
+    var size = 0 - 1;
+    if seeds > 0 {
+        borrow shown as &sr in {
+            size = len(buffer.bytes(sr));
+        }
+    }
+    buffer.drop(heap, shown);
+    buffer.drop(heap, hidden);
+    buffer.drop(heap, files);
+    return size;
+}
+
+// Is the line `all[p..e]` written earlier in `all`?
+fn said_before[&a](all: &a [byte], p: int, e: int) -> [] bool {
+    var i = 0;
+    while i < p {
+        var f = i;
+        while f < p && int_of(all[f]) != 10 {
+            f = f + 1;
+        }
+        if bytes.equal(all[i..f], all[p..e]) {
+            return true;
+        }
+        i = f + 1;
+    }
+    return false;
+}
+
+// How many times `text` has the word `name`.
+fn times[&t, &n](text: &t [byte], name: &n [byte]) -> [] int {
+    var k = 0;
+    var i = 0;
+    while i < len(text) {
+        if ident_byte(int_of(text[i])) == false {
+            i = i + 1;
+        } else {
+            var e = i;
+            while e < len(text) && ident_byte(int_of(text[e])) {
+                e = e + 1;
+            }
+            if bytes.equal(text[i..e], name) {
+                k = k + 1;
+            }
+            i = e;
+        }
+    }
+    return k;
+}
+
+// The functions a request names by its words (4 bytes and more, as `mark` counts them), the one it writes most first (a tie: the first in `edges`),
+// each once, at most `most_names`, as "`name`" joined by ", ".
+fn named_functions[&h, &e, &q](heap: &!h Heap, edges: &e [byte], request: &q [byte], most_names: int) -> [heap] buffer.Buffer {
     var out = buffer.empty(heap, 128);
+    let tape = box_slice(heap, json.tape_len(edges), 0);
+    borrow mut tape as &!tw in {
+        let t = contents(tw);
+        if json.parse(edges, t) > 0 && json.is_array(t, json.get(edges, t, 0, "declarations")) {
+            let arr = json.get(edges, t, 0, "declarations");
+            let n = json.count(t, arr);
+            let info = box_slice(heap, 2 * n + 2, 0);
+            borrow mut info as &!iw in {
+                let d = contents(iw);
+                var node = arr + 1;
+                var i = 0;
+                while i < n {
+                    d[2 * i] = node;
+                    let name = text_of(edges, t, node, "name");
+                    if len(name) >= 4 && bytes.equal(text_of(edges, t, node, "kind"), "fn") {
+                        d[2 * i + 1] = times(request, name);
+                    }
+                    node = json.skip(t, node);
+                    i = i + 1;
+                }
+                var put = 0;
+                var left = true;
+                while put < most_names && left {
+                    var best = 0 - 1;
+                    i = 0;
+                    while i < n {
+                        if d[2 * i + 1] > 0 && (best < 0 || d[2 * i + 1] > d[2 * best + 1]) {
+                            best = i;
+                        }
+                        i = i + 1;
+                    }
+                    if best < 0 {
+                        left = false;
+                    } else {
+                        let name = text_of(edges, t, d[2 * best], "name");
+                        if put > 0 {
+                            out = buffer.append(heap, out, ", ");
+                        }
+                        out = buffer.push(heap, out, byte_of(96));
+                        out = buffer.append(heap, out, name);
+                        out = buffer.push(heap, out, byte_of(96));
+                        put = put + 1;
+                        i = 0;
+                        while i < n {
+                            if bytes.equal(text_of(edges, t, d[2 * i], "name"), name) {
+                                d[2 * i + 1] = 0;
+                            }
+                            i = i + 1;
+                        }
+                    }
+                }
+            }
+            unbox_slice(heap, info);
+        }
+    }
+    unbox_slice(heap, tape);
+    return out;
+}
+
+// What to do about a request whose selection is `over` bytes, more than the limit (`bundle-too-large`), to follow "the limit is N". With a name between
+// backticks (docs/repo-patch.md, "Selection"): the bytes the selection loses without each span, the most first, at most `most_names`, and how many of the
+// first 64 different spans save nothing. With none, every word was read: that, and the functions the words name. cancho-forge
+// docs/request-writer.md section 40.
+pub fn name_costs[&h, &e, &b, &q](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], request: &q [byte], over: int, most_names: int) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, 256);
     let scoped = in_scope(heap, request);
     var spans = buffer.empty(heap, 16);
+    var functions = buffer.empty(heap, 16);
     borrow scoped as &scr in {
         buffer.drop(heap, spans);
         spans = quoted(heap, buffer.bytes(scr));
+        buffer.drop(heap, functions);
+        functions = named_functions(heap, edges, buffer.bytes(scr), most_names);
     }
     buffer.drop(heap, scoped);
     borrow spans as &sp in {
         let all = buffer.bytes(sp);
-        var p = 0;
-        var n = 0;
-        while p < len(all) && n < most_names {
-            var e = p;
-            while e < len(all) && int_of(all[e]) != 10 {
-                e = e + 1;
-            }
-            let name = all[p..e];
-            var one = buffer.push(heap, buffer.empty(heap, len(name) + 2), byte_of(96));
-            one = buffer.append(heap, one, name);
-            one = buffer.push(heap, one, byte_of(96));
-            borrow one as &or in {
-                var again = false;
-                borrow out as &ob in {
-                    again = bytes.find(buffer.bytes(ob), buffer.bytes(or)) >= 0;
+        let whole = only_spans(heap, all, "");
+        var by_name = false;
+        borrow whole as &wr in {
+            by_name = size_of(heap, edges, bundle, buffer.bytes(wr)) >= 0;
+        }
+        buffer.drop(heap, whole);
+        if by_name == false {
+            out = buffer.append(heap, out, "; no name between backticks is a declaration or a file here, so every word of the request was read as a name: put the functions to change between backticks");
+            borrow functions as &fr in {
+                if len(buffer.bytes(fr)) > 0 {
+                    out = buffer.append(heap, out, "; the functions its words name: ");
+                    out = buffer.append(heap, out, buffer.bytes(fr));
                 }
-                let (shown, hidden, files, seeds) = select(heap, edges, bundle, buffer.bytes(or), "", 1, "");
-                if seeds > 0 && again == false {
-                    if n > 0 {
-                        out = buffer.append(heap, out, ", ");
-                    }
-                    out = buffer.append(heap, out, buffer.bytes(or));
-                    out = buffer.push(heap, out, byte_of(32));
-                    borrow shown as &shr in {
-                        out = buffer.push_nat(heap, out, len(buffer.bytes(shr)));
-                    }
-                    n = n + 1;
-                }
-                buffer.drop(heap, shown);
-                buffer.drop(heap, hidden);
-                buffer.drop(heap, files);
             }
-            buffer.drop(heap, one);
-            p = e + 1;
+        } else {
+            let info = box_slice(heap, 192, 0);
+            borrow mut info as &!iw in {
+                let d = contents(iw);
+                var n = 0;
+                var p = 0;
+                while p < len(all) && n < 64 {
+                    var e = p;
+                    while e < len(all) && int_of(all[e]) != 10 {
+                        e = e + 1;
+                    }
+                    if e > p && said_before(all, p, e) == false {
+                        let rest = only_spans(heap, all, all[p..e]);
+                        borrow rest as &rr in {
+                            let size = size_of(heap, edges, bundle, buffer.bytes(rr));
+                            d[3 * n] = p;
+                            d[3 * n + 1] = e;
+                            if size < 0 {
+                                d[3 * n + 2] = 0 - 1;
+                            } else if size < over {
+                                d[3 * n + 2] = over - size;
+                            }
+                        }
+                        buffer.drop(heap, rest);
+                        n = n + 1;
+                    }
+                    p = e + 1;
+                }
+                var nothing = 0;
+                var i = 0;
+                while i < n {
+                    if d[3 * i + 2] == 0 {
+                        nothing = nothing + 1;
+                    } else if d[3 * i + 2] < 0 {
+                        out = buffer.append(heap, out, "; the only name between backticks that names anything: `");
+                        out = buffer.append(heap, out, all[d[3 * i]..d[3 * i + 1]]);
+                        out = buffer.push(heap, out, byte_of(96));
+                    }
+                    i = i + 1;
+                }
+                var put = 0;
+                var left = true;
+                while put < most_names && left {
+                    var best = 0;
+                    i = 1;
+                    while i < n {
+                        if d[3 * i + 2] > d[3 * best + 2] {
+                            best = i;
+                        }
+                        i = i + 1;
+                    }
+                    if n == 0 || d[3 * best + 2] <= 0 {
+                        left = false;
+                    } else {
+                        if put == 0 {
+                            out = buffer.append(heap, out, "; the bytes saved without one name between backticks: ");
+                        } else {
+                            out = buffer.append(heap, out, ", ");
+                        }
+                        out = buffer.push(heap, out, byte_of(96));
+                        out = buffer.append(heap, out, all[d[3 * best]..d[3 * best + 1]]);
+                        out = buffer.push(heap, out, byte_of(96));
+                        out = buffer.push(heap, out, byte_of(32));
+                        out = buffer.push_nat(heap, out, d[3 * best + 2]);
+                        d[3 * best + 2] = 0;
+                        put = put + 1;
+                    }
+                }
+                if nothing > 0 {
+                    out = buffer.append(heap, out, "; names between backticks that save nothing, each left out alone: ");
+                    out = buffer.push_nat(heap, out, nothing);
+                }
+            }
+            unbox_slice(heap, info);
         }
     }
     buffer.drop(heap, spans);
+    buffer.drop(heap, functions);
     return out;
 }
 

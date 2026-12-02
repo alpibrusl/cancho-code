@@ -102,6 +102,14 @@ M = [
  ("backticks-ignored", "selection.cho", '                        } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", false) > 0 {', "                        } else if false {"),
  ("plain-words-never-name", "selection.cho", '                        } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", true) > 0 {', "                        } else if true {"),
  ("file-beside-a-name-is-a-seed", "selection.cho", "seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, false);", "seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, true);"),
+ ("costs-words-not-said", "selection.cho", "        if by_name == false {\n            out", "        if false {\n            out"),
+ ("costs-alone-not-saved", "selection.cho", "d[3 * n + 2] = over - size;", "d[3 * n + 2] = size;"),
+ ("costs-in-request-order", "selection.cho", "if d[3 * i + 2] > d[3 * best + 2] {", "if d[3 * best + 2] <= 0 && d[3 * i + 2] > 0 {"),
+ ("costs-nothing-not-counted", "selection.cho", "                if nothing > 0 {", "                if false {"),
+ ("costs-the-only-name-saves-nothing", "selection.cho", "                                d[3 * n + 2] = 0 - 1;", "                                d[3 * n + 2] = 0;"),
+ ("costs-a-name-twice", "selection.cho", "if e > p && said_before(all, p, e) == false {", "if e > p {"),
+ ("words-functions-in-order", "selection.cho", "(best < 0 || d[2 * i + 1] > d[2 * best + 1])", "(best < 0 || d[2 * i + 1] < d[2 * best + 1])"),
+ ("words-out-of-scope-read", "selection.cho", "functions = named_functions(heap, edges, buffer.bytes(scr), most_names);", "functions = named_functions(heap, edges, request, most_names);"),
  ("open-backtick-runs-on", "selection.cho", "        if c == 10 {\n            open = 0 - 1;\n        } else if c == 96 {", "        if c == 96 {"),
  ("script-output-from-the-start", "repochange.cho", "tail_of(heap, d, bytes.trim(buffer.bytes(sq)), 1200)", "head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1200)"),
  ("script-probe-off", "repochange.cho", "            if passed && bug {", "            if false {"),
@@ -150,7 +158,7 @@ M = [
  ("out-of-scope-loose-list-cut", "selection.cho", "blank && bare == false && is_item(line) == false", "blank && bare == false"),
  ("out-of-scope-in-a-fence", "selection.cho", "        if fence == false {\n            if state == 2", "        if true {\n            if state == 2"),
  ("out-of-scope-closing-emphasis", "selection.cho", ' || bytes.starts_with(rest, "**") || bytes.starts_with(rest, "__") ||', " ||"),
- ("out-of-scope-costs-count", "selection.cho", "spans = quoted(heap, buffer.bytes(scr));\n    }\n    buffer.drop(heap, scoped);\n    borrow spans as &sp in {\n        let all", "spans = quoted(heap, request);\n    }\n    buffer.drop(heap, scoped);\n    borrow spans as &sp in {\n        let all"),
+ ("out-of-scope-costs-count", "selection.cho", "spans = quoted(heap, buffer.bytes(scr));\n        buffer.drop(heap, functions);", "spans = quoted(heap, request);\n        buffer.drop(heap, functions);"),
  ("out-of-scope-scripts-named", "repochange.cho", "fs_write(fs, buffer.bytes(rpr), buffer.bytes(scq));", "fs_write(fs, buffer.bytes(rpr), selection.proper(request));"),
  ("list-ignored", "selection.cho", "if len(list) > 0 {\n                            seeds = mark_listed", "if false {\n                            seeds = mark_listed"),
  ("list-names-ignored", "selection.cho", "if len(name) > 0 && len(line) == len(file) + 1 + len(name)", "if false && len(line) == len(file) + 1 + len(name)"),
@@ -1214,13 +1222,25 @@ pub fn noise_2(x: int) -> [] int"
     has "selection too big: the tag" "$out" "[CHANGE_ERROR]	bundle-too-large	-	"
     expect "selection too big: the agent was not run" "$(wc -l < "$rc/log" | tr -d ' ')" 0
     has "selection too big: it says how big and the limit" "$out" " bytes; the limit is 600"
-    # with names between backticks: what each one costs alone, each once, and a span that names nothing left out
+    # with names between backticks: what the selection loses without each one, the most first (cancho-forge docs/request-writer.md section 40)
     printf 'Make `double` add the number to itself; `double` is in `no_such_thing`.\n' > "$d/change-tick.txt"
     rp=$(bigrepo); rc=$(newrc); w="$d/w-sel-cost"
     out=$(req="$d/change-tick.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes); expect "selection costs: exit 2" "$?" 2
-    has "selection costs: the name and what it selects alone" "$out" "; each name between backticks, selected alone: \`double\` "
-    hasnt "selection costs: a span that names nothing is not listed" "$out" "\`no_such_thing\` "
-    expect "selection costs: each name once" "$(printf '%s' "$out" | grep -o '`double` [0-9]*' | wc -l | tr -d ' ')" 1
+    has "selection costs: the only name" "$out" "; the only name between backticks that names anything: \`double\`; names between backticks that save nothing, each left out alone: 1)"
+    printf 'Make `double` and `noise_1` agree, in `no_such_thing` and `src/mathx.cho`; `double` first.\n\nOut of scope: `noise_3`.\n' > "$d/change-tick2.txt"
+    sz() { printf "$1" > "$d/change-sz.txt"; o=$(req="$d/change-sz.txt"; run "$(bigrepo)" "$(newrc)" "$d/w-sz" refactor --max-bundle 600 --select-only yes); rm -rf "$d/w-sz"; printf '%s' "$o" | sed -n 's/.*--max-bundle (\([0-9]*\) bytes.*/\1/p'; }
+    both=$(sz '`noise_1` `double`\n'); no_n=$(sz '`double`\n'); no_d=$(sz '`noise_1`\n')
+    rp=$(bigrepo); rc=$(newrc); w="$d/w-sel-cost2"
+    out=$(req="$d/change-tick2.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes)
+    n=$((both - no_n)); m=$((both - no_d))
+    [ $m -gt 0 ] && [ $n -gt $m ] || { echo "FAIL: selection costs: noise_1 saves $n and double $m; the one written second must save more" >&2; fail=1; }
+    if [ $n -gt $m ]; then w1="\`noise_1\` $n, \`double\` $m"; else w1="\`double\` $m, \`noise_1\` $n"; fi
+    has "selection costs: what each name saves, the most first, and the rest counted" "$out" "($both bytes; the limit is 600; the bytes saved without one name between backticks: $w1; names between backticks that save nothing, each left out alone: 2)"
+    # no name between backticks names anything: the words are read, and the refusal says so
+    printf 'Make double add the number to itself, as noise_1 does; `no_such_thing` is not a name. double, double.\nOut of scope: noise_3.\n' > "$d/change-words.txt"
+    rp=$(bigrepo); rc=$(newrc); w="$d/w-sel-words"
+    out=$(req="$d/change-words.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes); expect "selection words: exit 2" "$?" 2
+    has "selection words: said, with the functions the words name, the most written first" "$out" "; no name between backticks is a declaration or a file here, so every word of the request was read as a name: put the functions to change between backticks; the functions its words name: \`double\`, \`noise_1\`)"
 
     # --select-only yes: the selection is the answer, no agent is run (docs/repo-patch.md, "Selection only")
     rp=$(bigrepo); rc=$(newrc); w="$d/w-so-l1"
@@ -1763,8 +1783,8 @@ has "all out of scope: selection-empty" "$out" "[CHANGE_ERROR]	selection-empty	-
 printf 'Make `double` exact.\n\nOut of scope: `half`.\n' > "$d/change-oos-cost.txt"
 rp=$(bigrepo); rc=$(newrc); w="$d/w-oos-cost"
 out=$(req="$d/change-oos-cost.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes); expect "out of scope, costs: exit 2" "$?" 2
-has "out of scope, costs: the name in scope" "$out" '`double` '
-hasnt "out of scope, costs: not the one out of scope" "$out" '`half` '
+has "out of scope, costs: the name in scope" "$out" '`double`'
+hasnt "out of scope, costs: not the one out of scope" "$out" '`half`'
 # a name only in a fenced block that quotes the current code ("Today:") is not a seed (R-14, tools 69: no backticks, so every word names);
 # the same block under another paragraph is read
 printf 'Make double add the number to itself instead of multiplying.\n\nToday:\n```\nlet h = half(x);\n```\n' > "$d/change-today.txt"
