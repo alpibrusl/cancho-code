@@ -28,7 +28,8 @@
 #   not run    a test the change adds in a file the repository does not run (not tests/NAME_test.cho; in a project, of no [[test]]): `test-not-run`
 #   project    a repository whose cancho.toml has a [[bin]] or a [[test]] (here with a `main` under src/): the gate is the project's own `cancho build`
 #              (`build-failed`) and `cancho test` (`tests-failed`), a project with no [[test]] is `no-tests`, the base probe of a bug runs the project's
-#              tests, and a cancho.toml with neither table changes nothing
+#              tests, and a cancho.toml with neither table changes nothing; the task names the files each [[test]] set compiles, and a compiler
+#              error is said from its path in the checkout, under a header of its own
 #   scope      the out-of-scope parts of a request name nothing (src/selection.cho `in_scope`, pure and through the driver); `bundle.files`
 #   select     --select-from: a retry's list chooses what is shown in full (`select-from-missing`, `select-from-too-large`, usage)
 #   unchanged  `empty-change` without --allow-unchanged; with it the verdict `unchanged`, exit 0, an empty patch
@@ -159,11 +160,17 @@ M = [
  ("unchanged-without-the-option", "repochange.cho", "} else if unchanged_ok && mcode == 1 {", "} else if mcode == 1 {"),
  ("unchanged-said-done", "repochange.cho", '"[CHANGE_VERDICT]\\tunchanged\\n"', '"[CHANGE_VERDICT]\\tdone\\n"'),
  ("unchanged-not-offered", "repochange.cho", "    if unchanged_ok {\n        b = buffer.append", "    if false {\n        b = buffer.append"),
- ("failures-cut-from-the-head", "repochange.cho", 'd = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"', 'd = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"'),
+ ("failures-cut-from-the-head", "repochange.cho", 'd = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000, wd, "/check");\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"', 'd = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"'),
  ("failures-not-kept", "change.cho", "        } else if says_failure(ln) {\n            keep = true;", "        } else if false {\n            keep = true;"),
  ("failures-without-their-set", "change.cho", "b = buffer.append(heap, b, text[set_from..set_to]);", ""),
  ("failures-heading-alone", "change.cho", "                after = 6;", "                after = 0;"),
- ("failures-no-end", "change.cho", "    return buffer.append(heap, b, text[from..len(text)]);\n}\n\n// ---- what a change", "    return b;\n}\n\n// ---- what a change"),
+ ("failures-no-end", "change.cho", "    return buffer.append(heap, b, text[from..len(text)]);\n}\n\n// ---- what each test set", "    return b;\n}\n\n// ---- what each test set"),
+ ("failures-error-under-its-set", "change.cho", "                own = ef >= 0;", "                own = false;"),
+ ("failures-error-with-the-work-dir", "change.cho", "        b = buffer.append(heap, b, ln[from..len(ln)]);", "        b = buffer.append(heap, b, ln);"),
+ ("failures-error-context-under-the-set", "change.cho", "                own = own_run;", "                own = false;"),
+ ("test-sets-not-told", "repochange.cho", '    if len(sets) > 0 {\n        b = buffer.append(heap, b, "Each test set', '    if false {\n        b = buffer.append(heap, b, "Each test set'),
+ ("test-sets-any-table", "change.cho", 'in_test = bytes.starts_with(ln, "[[test]]");', 'in_test = bytes.starts_with(ln, "[[");'),
+ ("test-sets-one-line-lists", "change.cho", "                        p = line_end(toml, p) - 1;", "                        bad = true;"),
  ("dictated-test-not-offered", "repochange.cho", "A test the request writes out is its writer's proposal", "A test"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
@@ -502,6 +509,30 @@ has "failures: a compiler error with its two lines" "$out" "src/a.cho:3:1: error
     ^^^^^"
 out=$(fl "$ok8$ok8$ok8${ok8}the last line\n")
 has "failures: nothing failed by name, the end is kept" "$out" "the last line"
+# what each test set of a project compiles, for the task (change.test_sets; R-14, gateway 71)
+ts() { printf "$1" > "$d/ts.toml"; "$G" testsets "$d/ts.toml"; }
+expect "test sets: gateway 71's shape, a [[bin]] and dependencies not read" "$(ts '[package]\nname = "g"\n\n[dependencies.tls]\ngit = "x"\n\n[[bin]]\nname = "gateway"\nsources = ["src/a.cho", "src/b.cho"]\n\n[[test]]\nname = "accesslog"\nsources = ["src/out.cho", "src/accesslog.cho", "tests/accesslog_test.cho"]\nstd = true\n\n[[test]]\nname = "jwt"  # the tokens\nsources = ["src/jwt.cho", "tests/jwt_test.cho"]\nstd = true\n')" "$(printf 'accesslog: src/out.cho src/accesslog.cho tests/accesslog_test.cho\njwt: src/jwt.cho tests/jwt_test.cho')"
+expect "test sets: a list over several lines, with a comment and a trailing comma; indented keys; sources before name" "$(ts '[[test]]\n  sources = [\n    "src/a.cho", # the code\n    "tests/a_test.cho",\n]\n  name = "a"\n')" "a: src/a.cho tests/a_test.cho"
+expect "test sets: no name, no list, an unclosed list, a bad string, a word in the list: each left out" "$(ts '[[test]]\nsources = ["a.cho"]\n[[test]]\nname = "b"\n[[test]]\nname = "c"\nsources = ["c.cho"\n[[test]]\nname = "d\\\\x"\nsources = ["d.cho"]\n[[test]]\nname = "e"\nsources = [e.cho]\n[[test]]\nname = "f"\nsources = ["f.cho"]\n')" "f: f.cho"
+expect "test sets: none" "$(ts '[package]\nname = "p"\n[[bin]]\nname = "b"\nsources = ["src/b.cho"]\n')" ""
+expect "test sets: empty and torn files" "$(ts '[[test]]\nname = "x"\nsources = ["')" ""
+# a compiler error written into another set's output (R-14, gateway 71): kept from its path, relative to the checkout, under a header of its own
+printf '/w/x' > "$d/fl-wd.txt"
+flw() { printf "$1" > "$d/fl.txt"; "$G" failures "$d/fl.txt" "$d/fl-wd.txt" /check; }
+err71="== test jwt\nrunning 3 tests\n${ok8}test test_exp_is_v/w/x/check/tests/accesslog_test.cho:7:1: error: The name is not in scope\n    import gateway.shared;\n    ^^^^^^^^^^\n"
+out=$(flw "$ok8$ok8$err71$ok8${ok8}test result: ok. 36 passed; 0 failed\n")
+has "failures: a compiler error mid-line is kept from its path, relative" "$out" "== error in tests/accesslog_test.cho
+tests/accesslog_test.cho:7:1: error: The name is not in scope
+    import gateway.shared;
+    ^^^^^^^^^^"
+hasnt "failures: not under the set whose line it landed in" "$out" "== test jwt"
+hasnt "failures: not with the work directory" "$out" "/w/x/check/"
+hasnt "failures: not after that set's test name" "$out" "test_exp_is_vtests"
+printf '/v/x' > "$d/fl-wd2.txt"
+expect "failures: the work directory written through a link, still cut" "$(printf 'test t ... /private/v/x/check/tests/a.cho:3:1: error: no\n' > "$d/fl.txt"; "$G" failures "$d/fl.txt" "$d/fl-wd2.txt" /check)" "$(printf '== error in tests/a.cho\ntests/a.cho:3:1: error: no')"
+expect "failures: short output, an error kept from its path too" "$(flw 'a\ntest t ... /w/x/check/src/a.cho:3:1: error: no\n  x\n')" "$(printf 'a\n== error in src/a.cho\nsrc/a.cho:3:1: error: no\n  x')"
+expect "failures: an error with a relative path, from its path" "$(fl 'test t ... src/a.cho:3:1: error: no\n')" "$(printf '== error in src/a.cho\nsrc/a.cho:3:1: error: no')"
+expect "failures: an error: line without a path is a line" "$(fl 'error: the build failed\n')" "error: the build failed"
 
 # ---- the driver ---------------------------------------------------------------------------------------------------------------------------
 R="$root/tests/repochange"
@@ -531,6 +562,7 @@ chmod -R u+w "$rp"
 expect "happy: exit" "$r" 0
 expect "happy: verdict" "$(verdict "$out")" done
 expect "happy: one attempt, passed" "$(attempts "$out")" "1:passed"
+hasnt "happy: a repository with no cancho.toml has no test sets in its task" "$(cat "$rc/task.1")" "Each test set compiles"
 expect "happy: the original is byte for byte what it was" "$(tree_hash "$rp")" "$before"
 [ -d "$w/base/.git" ] && { echo "FAIL: happy: .git was copied" >&2; fail=1; }
 [ -s "$w/change.patch" ] || { echo "FAIL: happy: no change.patch" >&2; fail=1; }
@@ -1205,6 +1237,24 @@ sed -i.bak -e 's|mathx.half(9) == 4|mathx.half(9) == 3|' -e '/^module mathx_test
 printf '%s\npub fn test_half_zero() -> [] int { test.assert(mathx.half(0) == 0); return 0; }\n' "$HALF" > "$rc/reply.1"
 printf '%s\npub fn test_half_ten() -> [] int { test.assert(mathx.half(10) == 5); return 0; }\n' "$HALF" > "$rc/reply.2"
 out=$(run "$rp" "$rc" "$w" bug); expect "project, bug, no module line: a test that passes on the base is refused, the retry passes" "$(attempts "$out")" "1:refused:test-passes-on-base 2:passed"
+# a project whose test set compiles only its own files (R-14, gateway 71): a test that imports what its set does not compile is a compiler error,
+# said under a header of its own, from its path in the checkout; and the task names the files each set compiles
+otherproject() {
+    r=$(newproject)
+    printf '\n[[test]]\nname = "other"\nsources = ["tests/other_test.cho"]\nstd = true\n' >> "$r/cancho.toml"
+    printf 'edition 7;\n\nimport std.test;\n\npub fn test_other() -> [] int {\n    test.assert(1 + 1 == 2);\n    return 0;\n}\n' > "$r/tests/other_test.cho"
+    echo "$r"
+}
+rp=$(otherproject); rc=$(newrc); w="$d/w-proj-scope"
+printf '=== FILE tests/other_test.cho\nimport mathx;\n\npub fn test_other_double() -> [] int { test.assert(mathx.double(1) == 2); return 0; }\n' > "$rc/reply.1"
+printf '%s\n' "$PLUS" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2); expect "project: a test that imports what its set does not compile is tests-failed" "$(attempts "$out")" "1:refused:tests-failed 2:passed"
+has "project: the compiler error under a header of its own, from its path" "$(cat "$rc/feedback.2")" "== error in tests/other_test.cho
+tests/other_test.cho:"
+hasnt "project: the error is not said with the copy it ran in" "$(cat "$rc/feedback.2")" "/check/tests/other_test.cho"
+has "project: the task names the files each test set compiles" "$(cat "$rc/task.1")" "Each test set compiles only the files it names in cancho.toml; a test in one of its files can use only these:
+mathx: src/mathx.cho tests/mathx_test.cho
+other: tests/other_test.cho"
 # ---- script tests: what is wrong in a program's main is proven by a script that runs the built program (docs/repo-patch.md, "Script tests") ----
 # the project's program exits 1 instead of 0 (the bug is in `main`, which no test function can call); tests/scripts/ holds scripts run with sh
 scriptproject() {

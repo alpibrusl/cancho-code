@@ -39,13 +39,96 @@ fn says_failure[&l](ln: &l [byte]) -> [] bool {
     return bytes.find(ln, "FAILED") >= 0 || bytes.starts_with(ln, "---- ") || bytes.find(ln, "trapped") >= 0 || bytes.find(ln, "error:") >= 0 || bytes.find(ln, "Traceback") >= 0 || bytes.find(ln, "panicked") >= 0;
 }
 
+// Where the path of a compiler error starts in a line of a test run's output, and where it ends (after `.cho`): the line holds `PATH.cho:L:C: error:`;
+// (-1, -1) for any other line. A project's tests print the path absolute, under the copy they run in (`wd` + `dir` + `/`), and the error can land in
+// the middle of a line of another set's output (R-14, gateway 71: `test test_exp_is_v/.../check/tests/accesslog_test.cho:7:1: error: ...` under
+// `== test jwt`): the path starts after that prefix when it is there, else where the run of path bytes before `.cho` starts.
+fn error_path[&l, &w, &d](ln: &l [byte], wd: &w [byte], dir: &d [byte]) -> [] (int, int) {
+    let at = bytes.find(ln, ": error:");
+    if at < 0 {
+        return (0 - 1, 0 - 1);
+    }
+    var q = at;
+    var colons = 0;
+    while q > 0 && colons < 2 {
+        q = q - 1;
+        let c = int_of(ln[q]);
+        if c == 58 {
+            colons = colons + 1;
+        } else if c < 48 || c > 57 {
+            return (0 - 1, 0 - 1);
+        }
+    }
+    if colons < 2 || q < 4 || bytes.equal(ln[q - 4..q], ".cho") == false {
+        return (0 - 1, 0 - 1);
+    }
+    var from = q - 4;
+    while from > 0 && path_byte(int_of(ln[from - 1])) {
+        from = from - 1;
+    }
+    if len(wd) > 0 {
+        let p = bytes.find(ln, wd);
+        let w = p + len(wd);
+        if p >= 0 && w + len(dir) + 1 <= q - 4 && bytes.equal(ln[w..w + len(dir)], dir) && int_of(ln[w + len(dir)]) == 47 {
+            return (w + len(dir) + 1, q);
+        }
+    }
+    // the work directory written another way (a link resolved: macOS's /var is /private/var): after the copy's own name in the path
+    if len(dir) > 0 {
+        var s = from;
+        while s + len(dir) + 1 <= q - 4 {
+            if bytes.equal(ln[s..s + len(dir)], dir) && int_of(ln[s + len(dir)]) == 47 {
+                return (s + len(dir) + 1, q);
+            }
+            s = s + 1;
+        }
+    }
+    return (from, q);
+}
+
+// How many bytes `keep_line` adds for `ln`.
+fn kept_len[&l, &w, &d](ln: &l [byte], wd: &w [byte], dir: &d [byte]) -> [] int {
+    let (from, to) = error_path(ln, wd, dir);
+    if from < 0 {
+        return len(ln) + 1;
+    }
+    return len("== error in ") + to - from + 1 + len(ln) - from + 1;
+}
+
+// A line of the output, added to `out` without its line end: a compiler error under a header of its own (`== error in PATH`), starting at its path, relative to the
+// checkout; any other line as it is.
+fn keep_line[&h, &l, &w, &d](heap: &!h Heap, out: buffer.Buffer, ln: &l [byte], wd: &w [byte], dir: &d [byte]) -> [heap] buffer.Buffer {
+    let (from, to) = error_path(ln, wd, dir);
+    var b = out;
+    if from < 0 {
+        b = buffer.append(heap, b, ln);
+    } else {
+        b = buffer.append(heap, b, "== error in ");
+        b = buffer.append(heap, b, ln[from..to]);
+        b = buffer.push(heap, b, byte_of(10));
+        b = buffer.append(heap, b, ln[from..len(ln)]);
+    }
+    return b;
+}
+
 // The output of a failed build or test run, cut to about `most` bytes so that what failed survives the cut (docs/repo-patch.md, the feedback): all of
 // it when it fits; else the lines that say what failed, each under the `== test SET` line of its set, in order (a `---- name ----` heading with
 // the lines under it up to a blank line, a compiler error with the two lines after it), then as much of the end as is left. A run whose first
-// kilobyte is tests that passed still tells the model which one failed and how.
-pub fn failures_of[&h, &t](heap: &!h Heap, out: buffer.Buffer, text: &t [byte], most: int) -> [heap] buffer.Buffer {
+// kilobyte is tests that passed still tells the model which one failed and how. A compiler error is under a header of its own, not its set's
+// (`keep_line`), with the copy the tests ran in (`wd` + `dir`, or "" "") cut from its path.
+pub fn failures_of[&h, &t, &w, &d](heap: &!h Heap, out: buffer.Buffer, text: &t [byte], most: int, wd: &w [byte], dir: &d [byte]) -> [heap] buffer.Buffer {
     if len(text) <= most {
-        return buffer.append(heap, out, text);
+        var a = out;
+        var k = 0;
+        while k < len(text) {
+            let ke = line_end(text, k);
+            a = keep_line(heap, a, text[k..ke], wd, dir);
+            if ke < len(text) {
+                a = buffer.push(heap, a, byte_of(10));
+            }
+            k = ke + 1;
+        }
+        return a;
     }
     var b = out;
     var used = 0;
@@ -53,12 +136,14 @@ pub fn failures_of[&h, &t](heap: &!h Heap, out: buffer.Buffer, text: &t [byte], 
     var set_to = -1;
     var set_said = true;
     var after = 0;
+    var own_run = false;
     var full = false;
     var i = 0;
     while i < len(text) && full == false {
         let e = line_end(text, i);
         let ln = text[i..e];
         var keep = false;
+        var own = false;
         if bytes.starts_with(ln, "== test ") {
             set_from = i;
             set_to = e;
@@ -69,30 +154,36 @@ pub fn failures_of[&h, &t](heap: &!h Heap, out: buffer.Buffer, text: &t [byte], 
                 after = 0;
             } else {
                 keep = true;
+                own = own_run;
                 after = after - 1;
             }
         } else if says_failure(ln) {
             keep = true;
+            own_run = false;
             if bytes.starts_with(ln, "---- ") {
                 after = 6;
             } else if bytes.find(ln, "error:") >= 0 {
                 after = 2;
+                let (ef, et) = error_path(ln, wd, dir);
+                own = ef >= 0;
+                // the two lines after an error of its own are its, not the set's
+                own_run = own;
             }
         }
         if keep {
-            var need = len(ln) + 1;
-            if set_said == false {
+            var need = kept_len(ln, wd, dir);
+            if set_said == false && own == false {
                 need = need + set_to - set_from + 1;
             }
             if used + need > most * 2 / 3 {
                 full = true;
             } else {
-                if set_said == false {
+                if set_said == false && own == false {
                     b = buffer.append(heap, b, text[set_from..set_to]);
                     b = buffer.push(heap, b, byte_of(10));
                     set_said = true;
                 }
-                b = buffer.append(heap, b, ln);
+                b = keep_line(heap, b, ln, wd, dir);
                 b = buffer.push(heap, b, byte_of(10));
                 used = used + need;
             }
@@ -108,6 +199,146 @@ pub fn failures_of[&h, &t](heap: &!h Heap, out: buffer.Buffer, text: &t [byte], 
         from = from + 1;
     }
     return buffer.append(heap, b, text[from..len(text)]);
+}
+
+// ---- what each test set compiles ---------------------------------------------------------------------------------------------------------
+
+// The string that starts at the first `"` of `t` from `p` on its line: (its first byte, its end), or (-1, -1) when there is none or it does not close
+// on the line or holds a `\`.
+fn string_at[&t](t: &t [byte], p: int) -> [] (int, int) {
+    var q = p;
+    while q < len(t) && int_of(t[q]) != 34 && int_of(t[q]) != 10 {
+        q = q + 1;
+    }
+    if q >= len(t) || int_of(t[q]) != 34 {
+        return (0 - 1, 0 - 1);
+    }
+    var r = q + 1;
+    while r < len(t) && int_of(t[r]) != 34 && int_of(t[r]) != 10 && int_of(t[r]) != 92 {
+        r = r + 1;
+    }
+    if r >= len(t) || int_of(t[r]) != 34 {
+        return (0 - 1, 0 - 1);
+    }
+    return (q + 1, r);
+}
+
+// Does a line of a TOML file set `key` (`key = ...`)? The answer: where its value starts, after the `=`, or -1.
+fn value_of_key[&l](ln: &l [byte], key: &static [byte]) -> [] int {
+    if bytes.starts_with(ln, key) == false {
+        return 0 - 1;
+    }
+    var p = len(key);
+    while p < len(ln) && (int_of(ln[p]) == 32 || int_of(ln[p]) == 9) {
+        p = p + 1;
+    }
+    if p >= len(ln) || int_of(ln[p]) != 61 {
+        return 0 - 1;
+    }
+    return p + 1;
+}
+
+// The files each test set of a project compiles, from its `cancho.toml` (docs/repo-patch.md, "A project"): one line `NAME: file file ...` for each
+// `[[test]]` table with a `name` and a `sources` list of strings (one line or several), in the order of the file. Everything else is not read; a
+// table whose name or list is missing or malformed is left out, and so is anything past 64 sets. Measured need (R-14, gateway 71): a model put a
+// test that imports `gateway.shared` in a file whose set compiles only `src/out.cho src/accesslog.cho`, and could not tell from what it was shown.
+pub fn test_sets[&h, &t](heap: &!h Heap, toml: &t [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, 256);
+    var in_test = false;
+    var nf = 0 - 1;
+    var nt = 0 - 1;
+    var files = buffer.empty(heap, 64);
+    var listed = false;
+    var bad = false;
+    var sets = 0;
+    var i = 0;
+    var going = true;
+    while going {
+        let at_end = i >= len(toml);
+        var e = len(toml);
+        if at_end == false {
+            e = line_end(toml, i);
+        }
+        var ls = i;
+        while ls < e && is_space(int_of(toml[ls])) {
+            ls = ls + 1;
+        }
+        var ln = bytes.trim(toml[len(toml)..len(toml)]);
+        if at_end == false {
+            ln = bytes.trim(toml[i..e]);
+        }
+        if at_end || bytes.starts_with(ln, "[") {
+            if in_test && nf >= 0 && listed && bad == false && sets < 64 {
+                out = buffer.append(heap, out, toml[nf..nt]);
+                out = buffer.append(heap, out, ":");
+                borrow files as &fr in {
+                    out = buffer.append(heap, out, buffer.bytes(fr));
+                }
+                out = buffer.push(heap, out, byte_of(10));
+                sets = sets + 1;
+            }
+            in_test = bytes.starts_with(ln, "[[test]]");
+            nf = 0 - 1;
+            nt = 0 - 1;
+            buffer.drop(heap, files);
+            files = buffer.empty(heap, 64);
+            listed = false;
+            bad = false;
+        } else if in_test && value_of_key(ln, "name") >= 0 {
+            let (a, z) = string_at(toml, ls + value_of_key(ln, "name"));
+            if a < 0 || a == z {
+                bad = true;
+            } else {
+                nf = a;
+                nt = z;
+            }
+        } else if in_test && value_of_key(ln, "sources") >= 0 {
+            // the strings up to the closing `]`, over as many lines as it takes
+            var p = ls + value_of_key(ln, "sources");
+            while p < len(toml) && (int_of(toml[p]) == 32 || int_of(toml[p]) == 9) {
+                p = p + 1;
+            }
+            if p >= len(toml) || int_of(toml[p]) != 91 {
+                bad = true;
+            } else {
+                p = p + 1;
+                var closed = false;
+                while p < len(toml) && closed == false && bad == false {
+                    let c = int_of(toml[p]);
+                    if c == 93 {
+                        closed = true;
+                    } else if c == 34 {
+                        let (a, z) = string_at(toml, p);
+                        if a < 0 || a == z {
+                            bad = true;
+                        } else {
+                            files = buffer.push(heap, files, byte_of(32));
+                            files = buffer.append(heap, files, toml[a..z]);
+                            p = z;
+                        }
+                    } else if c == 35 {
+                        // a comment in the list, to the end of its line
+                        p = line_end(toml, p) - 1;
+                    } else if c != 32 && c != 9 && c != 10 && c != 13 && c != 44 {
+                        bad = true;
+                    }
+                    p = p + 1;
+                }
+                if closed == false {
+                    bad = true;
+                }
+                listed = true;
+                // on past the lines the list took
+                e = line_end(toml, p);
+            }
+        }
+        if at_end {
+            going = false;
+        }
+        i = e + 1;
+    }
+    buffer.drop(heap, files);
+    return out;
 }
 
 // ---- what a change request is allowed to be --------------------------------------------------------------------------------------------

@@ -21,8 +21,10 @@ edition 7;
 //   constraint FILE              `change.constraint_problem` on a constraints file: `ok`, or `LINE<TAB>why`
 //   violate CFILE RECORDS LINES  `change.violations` of a constraints file against delta lines and LINES lines added to src/: the [CHANGE_ERROR] lines
 //   scope REQUEST                `selection.in_scope`: the lines of REQUEST outside its out-of-scope parts, the ones whose names select
+//   testsets TOML                `change.test_sets`: the files each [[test]] set of a cancho.toml compiles, `NAME: file file` per set
 //   listcheck LIST BUNDLE        `selection.list_problem`: `ok`, or the first line of a `--select-from` LIST that is not a file of BUNDLE
-//   failures OUTPUT              `change.failures_of` with 300 bytes: what a failed run says, cut so that the failures survive
+//   failures OUTPUT [WDFILE DIR] `change.failures_of` with 300 bytes: what a failed run says, cut so that the failures survive (WDFILE holds
+//                                the work directory, DIR the copy in it the tests ran in: cut from a compiler error's path)
 //
 // Exit 0, or 1 when the function reports an error; 2: usage or a file that cannot be read.
 
@@ -247,11 +249,25 @@ fn main(world: World) -> [] int {
                                     buffer.drop(hh, kept);
                                     status = 0;
                                 } else if n == 3 && bytes.equal(mode, "failures") {
-                                    let cut = change.failures_of(hh, buffer.empty(hh, 512), t1[0..n1], 300);
+                                    let cut = change.failures_of(hh, buffer.empty(hh, 512), t1[0..n1], 300, "", "");
                                     borrow cut as &cr in {
                                         buffer.write(i, cr);
                                     }
                                     buffer.drop(hh, cut);
+                                    status = 0;
+                                } else if n == 5 && bytes.equal(mode, "failures") {
+                                    let cut = change.failures_of(hh, buffer.empty(hh, 512), t1[0..n1], 300, t2[0..n2], arg(g, 4));
+                                    borrow cut as &cr in {
+                                        buffer.write(i, cr);
+                                    }
+                                    buffer.drop(hh, cut);
+                                    status = 0;
+                                } else if n == 3 && bytes.equal(mode, "testsets") {
+                                    let sets = change.test_sets(hh, t1[0..n1]);
+                                    borrow sets as &sr in {
+                                        buffer.write(i, sr);
+                                    }
+                                    buffer.drop(hh, sets);
                                     status = 0;
                                 } else if n == 4 && bytes.equal(mode, "listcheck") {
                                     let bad = selection.list_problem(t1[0..n1], t2[0..n2]);
