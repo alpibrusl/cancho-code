@@ -390,11 +390,15 @@ fn mark[&e, &t, &d, &q, &u](edges: &e [byte], t: &t [int], arr: int, n: int, d: 
         node = json.skip(t, node);
         i = i + 1;
     }
-    if seeds == 0 {
-        return 0;
+    if seeds > 0 {
+        mark_near(edges, t, d, n);
     }
-    // one step each way from a seed: what it refers to, and what refers to it
-    i = 0;
+    return seeds;
+}
+
+// Mark what is near a seed of `d`: one step each way, what it refers to and what refers to it.
+fn mark_near[&e, &t, &d](edges: &e [byte], t: &t [int], d: &!d [int], n: int) -> [] int {
+    var i = 0;
     while i < n {
         if d[2 * i + 1] == 1 {
             var j = 0;
@@ -407,7 +411,7 @@ fn mark[&e, &t, &d, &q, &u](edges: &e [byte], t: &t [int], arr: int, n: int, d: 
         }
         i = i + 1;
     }
-    return seeds;
+    return 0;
 }
 
 // Is the declaration `name` of `file` chosen by a `--select-from` list (docs/repo-patch.md, "A retry's selection"): a line that is `file`, or
@@ -734,6 +738,230 @@ pub fn select[&h, &e, &b, &q, &u, &l](heap: &!h Heap, edges: &e [byte], bundle: 
     unbox_slice(heap, tape);
     buffer.drop(heap, scoped);
     return (shown, hidden, files, seeds);
+}
+
+// The part of `text` after its last `.`, or all of it.
+fn last_part[&t](text: &t [byte]) -> [] &t [byte] {
+    var p = len(text);
+    while p > 0 && int_of(text[p - 1]) != 46 {
+        p = p - 1;
+    }
+    return text[p..len(text)];
+}
+
+// Is all of `span` the name `name` of a declaration of the module `home` (`narrower`): `NAME`, or `MOD.NAME` with `MOD` the last part of `home`, either one
+// followed by `(...)`, and after `fn ` or `pub fn `? So `--root`, `src/root.cho` and `x = root;` do not name `root`.
+fn span_names[&s, &n, &m](span: &s [byte], name: &n [byte], home: &m [byte]) -> [] bool {
+    let all = bytes.trim(span);
+    var from = 0;
+    if bytes.starts_with(all, "pub fn ") {
+        from = 7;
+    } else if bytes.starts_with(all, "fn ") {
+        from = 3;
+    }
+    var to = from;
+    while to < len(all) && int_of(all[to]) != 40 {
+        to = to + 1;
+    }
+    if to < len(all) && int_of(all[len(all) - 1]) != 41 {
+        return false;
+    }
+    let head = all[from..to];
+    if bytes.equal(head, name) {
+        return true;
+    }
+    var i = 0;
+    while i < len(head) {
+        if ident_byte(int_of(head[i])) == false && int_of(head[i]) != 46 {
+            return false;
+        }
+        i = i + 1;
+    }
+    let mine = last_part(head);
+    if len(mine) == len(head) || bytes.equal(mine, name) == false {
+        return false;
+    }
+    return bytes.equal(last_part(head[0..len(head) - len(mine) - 1]), last_part(home));
+}
+
+// Does one of the spans of `spans` (one a line, `quoted`) name the declaration (`span_names`)?
+fn spans_name[&s, &n, &m](spans: &s [byte], name: &n [byte], home: &m [byte]) -> [] bool {
+    var p = 0;
+    while p < len(spans) {
+        var e = p;
+        while e < len(spans) && int_of(spans[e]) != 10 {
+            e = e + 1;
+        }
+        if span_names(spans[p..e], name, home) {
+            return true;
+        }
+        p = e + 1;
+    }
+    return false;
+}
+
+// The size of the level-1 selection of the seeds of `keep`, without the declaration `out` of it and those of its name that the request named (`out` is -1:
+// all of them). `d` is left marked so.
+fn kept_size[&h, &e, &t, &d, &k, &b](heap: &!h Heap, edges: &e [byte], t: &t [int], d: &!d [int], keep: &k [int], n: int, bundle: &b [byte], out: int) -> [heap] int {
+    var i = 0;
+    while i < n {
+        d[2 * i + 1] = 0;
+        if keep[i] > 0 {
+            d[2 * i + 1] = 1;
+            if out >= 0 && keep[i] == 2 && bytes.equal(text_of(edges, t, d[2 * i], "name"), text_of(edges, t, d[2 * out], "name")) {
+                d[2 * i + 1] = 0;
+            }
+        }
+        i = i + 1;
+    }
+    mark_near(edges, t, d, n);
+    let (shown, hidden, files) = sections(heap, edges, t, d, n, bundle, 1, "");
+    var size = 0;
+    borrow shown as &sr in {
+        size = len(buffer.bytes(sr));
+    }
+    buffer.drop(heap, shown);
+    buffer.drop(heap, hidden);
+    buffer.drop(heap, files);
+    return size;
+}
+
+// Is a declaration of the name of `i` kept before `i` (so that each name is counted once)?
+fn name_before[&e, &t, &d, &k](edges: &e [byte], t: &t [int], d: &d [int], keep: &k [int], i: int) -> [] bool {
+    var j = 0;
+    while j < i {
+        if keep[j] > 0 && bytes.equal(text_of(edges, t, d[2 * j], "name"), text_of(edges, t, d[2 * i], "name")) {
+            return true;
+        }
+        j = j + 1;
+    }
+    return false;
+}
+
+// Is `a` before `b` in byte order?
+fn before[&a, &b](a: &a [byte], b: &b [byte]) -> [] bool {
+    var i = 0;
+    while i < len(a) && i < len(b) {
+        if int_of(a[i]) != int_of(b[i]) {
+            return int_of(a[i]) < int_of(b[i]);
+        }
+        i = i + 1;
+    }
+    return len(a) < len(b);
+}
+
+// A selection of at most `most` bytes for a request whose own is over it at level 1 (docs/repo-patch.md, "Narrowing"; cancho-forge
+// docs/request-writer.md section 43): the spans between backticks that are names (`span_names`, 4 bytes and more) and `touch` are the seeds; while that
+// is over, the name the request named whose leaving out makes the selection smallest (a tie: the first in byte order) is left out, never one of `touch`.
+// What `select` answers at level 1, and the names left out, each once, joined by ", "; with no seeds (0) when no span is a name, or it
+// is still over.
+pub fn narrower[&h, &e, &b, &q, &u](heap: &!h Heap, edges: &e [byte], bundle: &b [byte], whole_request: &q [byte], touch: &u [byte], most: int) -> [heap] (buffer.Buffer, buffer.Buffer, buffer.Buffer, int, buffer.Buffer) {
+    var shown = buffer.empty(heap, 16);
+    var hidden = buffer.empty(heap, 16);
+    var files = buffer.empty(heap, 16);
+    var dropped = buffer.empty(heap, 64);
+    var seeds = 0;
+    let scoped = in_scope(heap, whole_request);
+    var spans = buffer.empty(heap, 16);
+    borrow scoped as &scr in {
+        buffer.drop(heap, spans);
+        spans = quoted(heap, buffer.bytes(scr));
+    }
+    buffer.drop(heap, scoped);
+    let tape = box_slice(heap, json.tape_len(edges), 0);
+    borrow mut tape as &!tw in {
+        let t = contents(tw);
+        if json.parse(edges, t) > 0 && json.is_array(t, json.get(edges, t, 0, "declarations")) {
+            let arr = json.get(edges, t, 0, "declarations");
+            let n = json.count(t, arr);
+            let info = box_slice(heap, 2 * n + 2, 0);
+            let kept = box_slice(heap, n + 1, 0);
+            borrow mut info as &!iw in {
+                borrow mut kept as &!kw in {
+                    let d = contents(iw);
+                    let keep = contents(kw);
+                    // keep: 1 a name of `touch`, 2 a name of the request
+                    var named = 0;
+                    borrow spans as &sp in {
+                        var node = arr + 1;
+                        var i = 0;
+                        while i < n {
+                            d[2 * i] = node;
+                            let name = text_of(edges, t, node, "name");
+                            if listed(touch, name) {
+                                keep[i] = 1;
+                            } else if len(name) >= 4 && spans_name(buffer.bytes(sp), name, text_of(edges, t, node, "module")) {
+                                keep[i] = 2;
+                            }
+                            if keep[i] == 2 && name_before(edges, t, d, keep, i) == false {
+                                named = named + 1;
+                            }
+                            node = json.skip(t, node);
+                            i = i + 1;
+                        }
+                    }
+                    if named > 0 {
+                        var size = kept_size(heap, edges, t, d, keep, n, bundle, 0 - 1);
+                        while size > most && named > 0 {
+                            var best = 0 - 1;
+                            var best_size = 0;
+                            var i = 0;
+                            while i < n {
+                                if keep[i] == 2 && name_before(edges, t, d, keep, i) == false {
+                                    let z = kept_size(heap, edges, t, d, keep, n, bundle, i);
+                                    if best < 0 || z < best_size || z == best_size && before(text_of(edges, t, d[2 * i], "name"), text_of(edges, t, d[2 * best], "name")) {
+                                        best = i;
+                                        best_size = z;
+                                    }
+                                }
+                                i = i + 1;
+                            }
+                            borrow dropped as &dr in {
+                                i = len(buffer.bytes(dr));
+                            }
+                            if i > 0 {
+                                dropped = buffer.append(heap, dropped, ", ");
+                            }
+                            let gone = text_of(edges, t, d[2 * best], "name");
+                            dropped = buffer.append(heap, dropped, gone);
+                            i = 0;
+                            while i < n {
+                                if keep[i] == 2 && bytes.equal(text_of(edges, t, d[2 * i], "name"), gone) {
+                                    keep[i] = 0;
+                                }
+                                i = i + 1;
+                            }
+                            named = named - 1;
+                            size = best_size;
+                        }
+                        if size <= most {
+                            // marks `d` for what is kept
+                            kept_size(heap, edges, t, d, keep, n, bundle, 0 - 1);
+                            var i = 0;
+                            while i < n {
+                                if keep[i] > 0 {
+                                    seeds = seeds + 1;
+                                }
+                                i = i + 1;
+                            }
+                            let (s2, h2, f2) = sections(heap, edges, t, d, n, bundle, 1, "");
+                            buffer.drop(heap, shown);
+                            buffer.drop(heap, hidden);
+                            buffer.drop(heap, files);
+                            shown = s2;
+                            hidden = h2;
+                            files = f2;
+                        }
+                    }
+                }
+            }
+            unbox_slice(heap, info);
+            unbox_slice(heap, kept);
+        }
+    }
+    unbox_slice(heap, tape);
+    buffer.drop(heap, spans);
+    return (shown, hidden, files, seeds, dropped);
 }
 
 // The names of the `item-not-shown` lines of a report (`[CHANGE_ERROR]<TAB>item-not-shown<TAB>path<TAB>NAME: ...`), added to `touch` with commas.

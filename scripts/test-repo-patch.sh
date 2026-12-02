@@ -187,6 +187,23 @@ M = [
  ("assertion-probe-not-in-a-region", "change.cho", 'bytes.starts_with(head, "region ") == false && ', ""),
  ("assertion-probe-plain-as-project", "testprobe.cho", '    if project && (sf < 0 || change.word_ok(rep[sf..st]) == false) {', '    if sf < 0 || change.word_ok(rep[sf..st]) == false {'),
  ("dictated-test-not-offered", "repochange.cho", "A test the request writes out is its writer's proposal", "A test"),
+ ("narrow-off", "repochange.cho", "if status == 1 && len(list) == 0 {", "if false {"),
+ ("narrow-a-list", "repochange.cho", "if status == 1 && len(list) == 0 {", "if status == 1 {"),
+ ("narrow-before-level-1", "repochange.cho", "while level < 2 && status != 0", "while level < 1 && status != 0"),
+ ("narrow-not-written", "repochange.cho", "fs_write(fs, buffer.bytes(sp), buffer.bytes(sr));\n                                    }\n                                    borrow hidden_path", "\n                                    }\n                                    borrow hidden_path"),
+ ("narrow-names-not-said", "repochange.cho", "line = buffer.append(heap, line, buffer.bytes(dr));", ""),
+ ("narrow-words-of-spans", "selection.cho", "spans_name(buffer.bytes(sp), name, text_of(edges, t, node, \"module\"))", "has_word(buffer.bytes(sp), name)"),
+ ("narrow-any-module", "selection.cho", "return bytes.equal(last_part(head[0..len(head) - len(mine) - 1]), last_part(home));", "return true;"),
+ ("narrow-no-module-form", "selection.cho", "return bytes.equal(last_part(head[0..len(head) - len(mine) - 1]), last_part(home));", "return false;"),
+ ("narrow-call-goes-on", "selection.cho", "if to < len(all) && int_of(all[len(all) - 1]) != 41 {", "if false {"),
+ ("narrow-fn-not-skipped", "selection.cho", 'if bytes.starts_with(all, "pub fn ") {\n        from = 7;', "if false {\n        from = 7;"),
+ ("narrow-short-names", "selection.cho", "} else if len(name) >= 4 && spans_name(", "} else if spans_name("),
+ ("narrow-out-of-scope", "selection.cho", "spans = quoted(heap, buffer.bytes(scr));\n    }\n    buffer.drop(heap, scoped);\n    let tape", "spans = quoted(heap, whole_request);\n    }\n    buffer.drop(heap, scoped);\n    let tape"),
+ ("narrow-nothing-dropped", "selection.cho", "while size > most && named > 0 {", "while false {"),
+ ("narrow-drops-the-lightest", "selection.cho", "best < 0 || z < best_size ||", "best < 0 || z > best_size ||"),
+ ("narrow-tie-in-order", "selection.cho", " || z == best_size && before(text_of(edges, t, d[2 * i], \"name\"), text_of(edges, t, d[2 * best], \"name\")) {", " {"),
+ ("narrow-touch-dropped", "selection.cho", "if listed(touch, name) {\n                                keep[i] = 1;", "if listed(touch, name) {\n                                keep[i] = 2;"),
+ ("narrow-no-neighbours", "selection.cho", "    mark_near(edges, t, d, n);\n    let (shown, hidden, files) = sections(", "    let (shown, hidden, files) = sections("),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -1647,6 +1664,78 @@ printf 'See `double of the number.\nMake `half` exact.\n' > "$d/change-ticks-ope
 rp=$(bigrepo); rc=$(newrc); w="$d/w-ticks-open"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
 out=$(req="$d/change-ticks-open.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500)
 has "an open backtick ends with its line: the span of the next line is whole" "$(cat "$rc/bundle.1")" "return x / 2;"
+
+# ---- a request that names too much is narrowed (src/selection.cho, `narrower`; cancho-forge docs/request-writer.md section 43) ------------------
+# `sized` is bigrepo and, for a tie, two functions of one size, the later one first in byte order; and one with a name of three bytes
+sized() {
+    r=$(bigrepo)
+    printf '\npub fn zeta(x: int) -> [] int {\n    let a = x + 1;\n    return a * 3;\n}\n\npub fn alfa(x: int) -> [] int {\n    let a = x + 1;\n    return a * 3;\n}\n\npub fn abc(x: int) -> [] int {\n    let shortname = x + 1;\n    return shortname * 3;\n}\n' >> "$r/src/other.cho"
+    echo "$r"
+}
+# narrow REQUEST LIMIT [ARGS]: the selection only, its output in $out, its work directory $w; `size REQUEST` the bytes of the level-1 selection
+narrow() { printf '%b\n' "$1" > "$d/change-narrow.txt"; limit=$2; shift 2; rp=$(sized); rc=$(newrc); nw=$((nw + 1)); w="$d/w-narrow-$nw"; out=$(req="$d/change-narrow.txt"; run "$rp" "$rc" "$w" refactor --max-bundle "$limit" --select-only yes "$@"); }
+size() { narrow "$1" 600; printf '%s' "$out" | sed -n 's/.*max-bundle (\([0-9]*\) bytes.*/\1/p'; }
+nw=0
+if "$CANCHO" ids --std --edges "$R/repo/src/mathx.cho" >/dev/null 2>&1; then
+    only=$(size 'Fix `double`.'); both=$(size 'Fix `double` and `noise_0`.')
+    nw=10
+    [ "$both" -gt "$only" ] || { echo "FAIL: narrow: noise_0 costs nothing" >&2; fail=1; }
+    # a flag, a path, a line of code, a call that goes on, the name of another module: none is a name, and nothing has to be left out
+    for span in '--noise_0' 'src/noise_0.txt' 'x = noise_0;' 'noise_0(x) + 1' 'noise_0.txt-' 'mathx.noise_0'; do
+        narrow "Fix \`double\`, not \`$span\`." "$only"
+        has "narrow: $span is not a name" "$out" "[CHANGE_NARROWED]	$both	$only	-"
+        has "narrow: $span: said as a selection" "$out" "[CHANGE_SELECTION]	1	$only	1	compiler"
+        expect "narrow: $span: the selection is written" "$(wc -c < "$w/bundle.src" | tr -d ' ')" "$only"
+        has "narrow: $span: what is hidden is listed" "$(cat "$w/bundle.hidden")" "src/other.cho	noise_0"
+    done
+    # the forms that are a name: what it costs is left out, and said
+    for span in 'noise_0' ' noise_0 ' 'other.noise_0' 'noise_0(x)' 'noise_0()' 'fn noise_0(x: int)' 'pub fn noise_0'; do
+        narrow "Fix \`double\` and \`$span\`." "$only"
+        has "narrow: $span is a name, left out" "$out" "[CHANGE_NARROWED]	$both	$only	noise_0"
+    done
+    has "narrow: the selection only is a selection" "$out" "[CHANGE_VERDICT]	selected"
+    # a name of under four bytes names nothing, here too
+    narrow 'Fix `double`, not `--noise_0`, `abc`.' "$only"
+    has "narrow: a short name" "$out" "	$only	-"
+    # out of scope names nothing, here too
+    narrow 'Fix `double`, not `--noise_0`.\n\nOut of scope: `half`.' "$only"
+    has "narrow: an out-of-scope name is not a seed" "$out" "[CHANGE_SELECTION]	1	$only	1"
+    # a tie: the first in byte order, though it is the later declaration
+    tie=$(size 'Fix `zeta` and `alfa`.'); nw=40
+    narrow 'Fix `zeta` and `alfa`.' "$((tie - 1))"
+    has "narrow: a tie" "$out" "	alfa"
+    hasnt "narrow: one is enough" "$out" "alfa, zeta"
+    # two left out, the heaviest first
+    one=$(size 'Fix `zeta`.'); nw=50
+    narrow 'Fix `zeta`, `alfa` and `noise_2`.' "$one"
+    has "narrow: two left out, each said once" "$out" "	$one	noise_2, alfa"
+    # a name of --touch is never left out; the other is
+    touched=$(size 'Fix `noise_0`.'); nw=60
+    narrow 'Fix `double` and `noise_0`.' "$touched" --touch noise_0
+    has "narrow: a name of --touch stays" "$out" "[CHANGE_NARROWED]	$both	$touched	double"
+    # no name fits, or no span is a name: refused as before
+    narrow 'Fix `double` and `noise_0`.' 600
+    has "narrow: nothing fits: refused" "$out" "[CHANGE_ERROR]	bundle-too-large	-	"
+    hasnt "narrow: nothing fits: nothing said" "$out" "[CHANGE_NARROWED]"
+    narrow 'Fix `--noise_0`.' 1000
+    has "narrow: no span is a name: refused" "$out" "[CHANGE_ERROR]	bundle-too-large	-	"
+    # a request that fits is not narrowed, whatever its spans are
+    narrow 'Fix `double`, not `--noise_0`.' "$both"
+    hasnt "narrow: a request that fits is not" "$out" "[CHANGE_NARROWED]"
+    has "narrow: a request that fits is selected as before" "$out" "[CHANGE_SELECTION]	2	"
+    # a --select-from list is not a request
+    printf 'src/other.cho\nsrc/mathx.cho\n' > "$d/narrow-list.txt"
+    narrow 'Fix `double`, not `--noise_0`.' "$only" --select-from "$d/narrow-list.txt"
+    has "narrow: not a list" "$out" "[CHANGE_ERROR]	select-from-too-large	-	"
+    # a change to what was left out is refused, and the next attempt is shown it
+    printf 'Fix `double` and `half`, not `--noise_0`.\n' > "$d/change-narrow.txt"
+    rp=$(sized); rc=$(newrc); w="$d/w-narrow-blind"
+    printf '=== FILE src/shapes.cho\npub fn perimeter(side: int) -> [] int { let four = 4; return four * side; }\n' > "$rc/reply.1"; cp "$rc/reply.1" "$rc/reply.2"
+    out=$(req="$d/change-narrow.txt"; run "$rp" "$rc" "$w" refactor --max-bundle "$((both - 100))")
+    expect "narrow blind: refused, then passed" "$(attempts "$out")" "1:refused:item-not-shown 2:passed"
+    expect "narrow blind: narrowed both times" "$(printf '%s\n' "$out" | grep -c '^\[CHANGE_NARROWED\]' | tr -d ' ')" 2
+    has "narrow blind: the second bundle shows it" "$(cat "$rc/bundle.2")" "let four = 4;"
+fi
 
 # ---- the out-of-scope parts of a request name nothing (src/selection.cho, `in_scope`; cancho-forge docs/request-writer.md section 28) -------------
 # the shape of run7's tools-67: the request names `double`; its out-of-scope list names `half` and a file. Only `double` is a seed
