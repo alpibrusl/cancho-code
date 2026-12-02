@@ -128,6 +128,8 @@ pub fn in_scope[&h, &r](heap: &!h Heap, request: &r [byte]) -> [heap] buffer.Buf
             para_from = i;
             para_to = e;
             starts = true;
+        } else if fence {
+            // a line of code in a block starts no paragraph
         } else if bare {
             starts = true;
         } else if starts {
