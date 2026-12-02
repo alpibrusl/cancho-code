@@ -301,17 +301,14 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u, &l](heap: &!h Heap, exec: &x Exec("
                             level = level + 1;
                         }
                         if status == 1 {
-                            // how big, the limit, and what each name between backticks costs alone (docs/repo-patch.md, "Selection only"); a list's names are not the request's
+                            // how big, the limit, and what to do about it (docs/repo-patch.md, "Selection only"); a list's names are not the request's
                             line = buffer.push_nat(heap, line, over);
                             line = buffer.append(heap, line, " bytes; the limit is ");
                             line = buffer.push_nat(heap, line, most);
                             if len(list) == 0 {
-                                let costs = selection.name_costs(heap, buffer.bytes(er), buffer.bytes(ar), request, 12);
+                                let costs = selection.name_costs(heap, buffer.bytes(er), buffer.bytes(ar), request, over, 12);
                                 borrow costs as &cr in {
-                                    if len(buffer.bytes(cr)) > 0 {
-                                        line = buffer.append(heap, line, "; each name between backticks, selected alone: ");
-                                        line = buffer.append(heap, line, buffer.bytes(cr));
-                                    }
+                                    line = buffer.append(heap, line, buffer.bytes(cr));
                                 }
                                 buffer.drop(heap, costs);
                             }
