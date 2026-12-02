@@ -32,6 +32,84 @@ fn line_end[&t](t: &t [byte], from: int) -> [] int {
     return e;
 }
 
+// ---- what a failed test run says ------------------------------------------------------------------------------------------------------
+
+// Does a line of a test run's output say what failed: a test `FAILED`, a `---- name ----` heading, a trap, a compiler error, a traceback?
+fn says_failure[&l](ln: &l [byte]) -> [] bool {
+    return bytes.find(ln, "FAILED") >= 0 || bytes.starts_with(ln, "---- ") || bytes.find(ln, "trapped") >= 0 || bytes.find(ln, "error:") >= 0 || bytes.find(ln, "Traceback") >= 0 || bytes.find(ln, "panicked") >= 0;
+}
+
+// The output of a failed build or test run, cut to about `most` bytes so that what failed survives the cut (docs/repo-patch.md, the feedback): all of
+// it when it fits; else the lines that say what failed, each under the `== test SET` line of its set, in order (a `---- name ----` heading with
+// the lines under it up to a blank line, a compiler error with the two lines after it), then as much of the end as is left. A run whose first
+// kilobyte is tests that passed still tells the model which one failed and how.
+pub fn failures_of[&h, &t](heap: &!h Heap, out: buffer.Buffer, text: &t [byte], most: int) -> [heap] buffer.Buffer {
+    if len(text) <= most {
+        return buffer.append(heap, out, text);
+    }
+    var b = out;
+    var used = 0;
+    var set_from = -1;
+    var set_to = -1;
+    var set_said = true;
+    var after = 0;
+    var full = false;
+    var i = 0;
+    while i < len(text) && full == false {
+        let e = line_end(text, i);
+        let ln = text[i..e];
+        var keep = false;
+        if bytes.starts_with(ln, "== test ") {
+            set_from = i;
+            set_to = e;
+            set_said = false;
+            after = 0;
+        } else if after > 0 {
+            if len(bytes.trim(ln)) == 0 {
+                after = 0;
+            } else {
+                keep = true;
+                after = after - 1;
+            }
+        } else if says_failure(ln) {
+            keep = true;
+            if bytes.starts_with(ln, "---- ") {
+                after = 6;
+            } else if bytes.find(ln, "error:") >= 0 {
+                after = 2;
+            }
+        }
+        if keep {
+            var need = len(ln) + 1;
+            if set_said == false {
+                need = need + set_to - set_from + 1;
+            }
+            if used + need > most * 2 / 3 {
+                full = true;
+            } else {
+                if set_said == false {
+                    b = buffer.append(heap, b, text[set_from..set_to]);
+                    b = buffer.push(heap, b, byte_of(10));
+                    set_said = true;
+                }
+                b = buffer.append(heap, b, ln);
+                b = buffer.push(heap, b, byte_of(10));
+                used = used + need;
+            }
+        }
+        i = e + 1;
+    }
+    b = buffer.append(heap, b, "[output cut: the lines that say what failed are above; the end of the output follows]\n");
+    var from = len(text) - (most - used);
+    if from < 0 {
+        from = 0;
+    }
+    while from > 0 && from < len(text) && int_of(text[from - 1]) != 10 {
+        from = from + 1;
+    }
+    return buffer.append(heap, b, text[from..len(text)]);
+}
+
 // ---- what a change request is allowed to be --------------------------------------------------------------------------------------------
 
 // The kinds of change (docs/repo-patch.md): a bug or a feature must come with a test, a refactor or a rename need not.

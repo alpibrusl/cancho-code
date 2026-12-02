@@ -22,6 +22,7 @@ edition 7;
 //   violate CFILE RECORDS LINES  `change.violations` of a constraints file against delta lines and LINES lines added to src/: the [CHANGE_ERROR] lines
 //   scope REQUEST                `selection.in_scope`: the lines of REQUEST outside its out-of-scope parts, the ones whose names select
 //   listcheck LIST BUNDLE        `selection.list_problem`: `ok`, or the first line of a `--select-from` LIST that is not a file of BUNDLE
+//   failures OUTPUT              `change.failures_of` with 300 bytes: what a failed run says, cut so that the failures survive
 //
 // Exit 0, or 1 when the function reports an error; 2: usage or a file that cannot be read.
 
@@ -244,6 +245,13 @@ fn main(world: World) -> [] int {
                                         buffer.write(i, kr);
                                     }
                                     buffer.drop(hh, kept);
+                                    status = 0;
+                                } else if n == 3 && bytes.equal(mode, "failures") {
+                                    let cut = change.failures_of(hh, buffer.empty(hh, 512), t1[0..n1], 300);
+                                    borrow cut as &cr in {
+                                        buffer.write(i, cr);
+                                    }
+                                    buffer.drop(hh, cut);
                                     status = 0;
                                 } else if n == 4 && bytes.equal(mode, "listcheck") {
                                     let bad = selection.list_problem(t1[0..n1], t2[0..n2]);

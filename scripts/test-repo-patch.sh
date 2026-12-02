@@ -159,6 +159,12 @@ M = [
  ("unchanged-without-the-option", "repochange.cho", "} else if unchanged_ok && mcode == 1 {", "} else if mcode == 1 {"),
  ("unchanged-said-done", "repochange.cho", '"[CHANGE_VERDICT]\\tunchanged\\n"', '"[CHANGE_VERDICT]\\tdone\\n"'),
  ("unchanged-not-offered", "repochange.cho", "    if unchanged_ok {\n        b = buffer.append", "    if false {\n        b = buffer.append"),
+ ("failures-cut-from-the-head", "repochange.cho", 'd = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"', 'd = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"'),
+ ("failures-not-kept", "change.cho", "        } else if says_failure(ln) {\n            keep = true;", "        } else if false {\n            keep = true;"),
+ ("failures-without-their-set", "change.cho", "b = buffer.append(heap, b, text[set_from..set_to]);", ""),
+ ("failures-heading-alone", "change.cho", "                after = 6;", "                after = 0;"),
+ ("failures-no-end", "change.cho", "    return buffer.append(heap, b, text[from..len(text)]);\n}\n\n// ---- what a change", "    return b;\n}\n\n// ---- what a change"),
+ ("dictated-test-not-offered", "repochange.cho", "A test the request writes out is its writer's proposal", "A test"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -473,6 +479,29 @@ expect "list: a path the bundle does not have" "$(lc 'src/a.cho\nsrc/b.cho\n')" 
 expect "list: a part of a path is not a path" "$(lc 'src/a\n')" "src/a"
 expect "list: a name that is not one" "$(lc 'src/a.cho\tdo uble\n')" "$(printf 'src/a.cho\tdo uble')"
 expect "list: a header line is not a path" "$(lc '=== FILE src/a.cho\n')" "=== FILE src/a.cho"
+# what a failed run says, cut to 300 bytes so that the failures survive (change.failures_of; R-13's gateway 68 was cut before its failure)
+fl() { printf "$1" > "$d/fl.txt"; "$G" failures "$d/fl.txt"; }
+ok8='test test_one ... ok\ntest test_two ... ok\ntest test_three ... ok\ntest test_four ... ok\n'
+long="== test version\nrunning 8 tests\n$ok8$ok8\ntest result: ok. 8 passed; 0 failed\n== test problem\nrunning 9 tests\n${ok8}\
+test test_the_405_has_no_allow ... FAILED\n\nfailures:\n\n---- test_the_405_has_no_allow ----\nat tests/problem_test.cho:12\ntrapped: killed by signal 4\n\n\
+test result: FAILED. 8 passed; 1 failed\n== test forward\nrunning 3 tests\n$ok8\ntest result: ok. 3 passed; 0 failed\n"
+out=$(fl "$long")
+has "failures: the failing test survives a cut" "$out" "test test_the_405_has_no_allow ... FAILED"
+has "failures: its heading and the lines under it" "$out" "---- test_the_405_has_no_allow ----
+at tests/problem_test.cho:12
+trapped: killed by signal 4"
+has "failures: under the set it is in" "$out" "== test problem
+test test_the_405_has_no_allow ... FAILED"
+hasnt "failures: a set with no failure is not named" "$out" "== test version"
+has "failures: the cut is said" "$out" "[output cut: the lines that say what failed are above"
+has "failures: then the end" "$out" "test result: ok. 3 passed; 0 failed"
+expect "failures: short output is whole" "$(fl 'a\n== test x\ntest t ... FAILED\n')" "$(printf 'a\n== test x\ntest t ... FAILED')"
+out=$(fl "$ok8$ok8${ok8}src/a.cho:3:1: error: The name is not in scope\n    import std.test;\n    ^^^^^\nunrelated\n$ok8$ok8")
+has "failures: a compiler error with its two lines" "$out" "src/a.cho:3:1: error: The name is not in scope
+    import std.test;
+    ^^^^^"
+out=$(fl "$ok8$ok8$ok8${ok8}the last line\n")
+has "failures: nothing failed by name, the end is kept" "$out" "the last line"
 
 # ---- the driver ---------------------------------------------------------------------------------------------------------------------------
 R="$root/tests/repochange"
@@ -1140,6 +1169,15 @@ rp=$(newproject); rc=$(newrc); w="$d/w-proj-tests"
 printf '=== FILE src/mathx.cho\npub fn double(x: int) -> [] int { return x + 1; }\n' > "$rc/reply.1"
 out=$(run "$rp" "$rc" "$w" refactor --attempts 1); expect "project: a failing [[test]] set is tests-failed" "$(attempts "$out")" "1:refused:tests-failed"
 has "project: the refusal is the project's, not a test file's" "$(grep CHANGE_ERROR "$w/run.log")" "tests-failed	cancho.toml"
+# a failure after a kilobyte of tests that passed: the feedback still says which test failed (R-13's gateway 68 was four attempts blind)
+rp=$(newproject); rc=$(newrc); w="$d/w-proj-tests-long"
+{ printf 'edition 7;\n\nmodule aaa_test;\n'; i=0; while [ $i -lt 40 ]; do printf '\npub fn test_a_long_name_that_passes_every_time_%02d() -> [] int {\n    return 0;\n}\n' $i; i=$((i + 1)); done; } > "$rp/tests/aaa_test.cho"
+printf '[[test]]\nname = "aaa"\nsources = ["tests/aaa_test.cho"]\nstd = true\n' > "$rp/aaa.toml"
+awk -v f="$rp/aaa.toml" '/^\[\[test\]\]/ && !done { while ((getline l < f) > 0) print l; print ""; done = 1 } { print }' "$rp/cancho.toml" > "$rp/cancho.toml.n" && mv "$rp/cancho.toml.n" "$rp/cancho.toml"; rm -f "$rp/aaa.toml"
+printf '=== FILE src/mathx.cho\npub fn double(x: int) -> [] int { return x + 1; }\n' > "$rc/reply.1"; printf '%s\n' "$PLUS" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2); expect "project: a failure after a kilobyte that passed is tests-failed, the retry passes" "$(attempts "$out")" "1:refused:tests-failed 2:passed"
+has "project: the feedback names the test that failed, under its set" "$(cat "$rc/feedback.2")" "== test mathx
+test mathx_test.test_double ... FAILED"
 rp=$(newproject); rc=$(newrc); w="$d/w-proj-notests"; printf '%s\n' "$PLUS" > "$rc/reply.1"
 sed -i.bak '/^\[\[test\]\]/,$d' "$rp/cancho.toml"; rm -f "$rp/cancho.toml.bak"
 out=$(run "$rp" "$rc" "$w" refactor --attempts 1); expect "project: no [[test]] table is no-tests" "$(attempts "$out")" "1:refused:no-tests"
@@ -1525,6 +1563,7 @@ has "unchanged: the patch is named" "$out" "[CHANGE_PATCH]	$w/change.patch"
 [ -f "$w/change.patch" ] && [ ! -s "$w/change.patch" ] || { echo "FAIL: unchanged: change.patch is not an empty file" >&2; fail=1; }
 hasnt "unchanged: no empty-change" "$out" "empty-change"
 has "unchanged: the task says how to leave it" "$(cat "$rc/task.1")" "leave the code as it is"
+has "a test the request writes out may be corrected" "$(cat "$rc/task.1")" "A test the request writes out is its writer's proposal"
 # a change is still done; a feature must still add a test
 rp=$(newrepo); rc=$(newrc); w="$d/w-unch-done"; printf '%s\n' "$QUARTER" > "$rc/reply.1"
 out=$(run "$rp" "$rc" "$w" feature --allow-unchanged yes); expect "unchanged, a change: done" "$(verdict "$out")" done

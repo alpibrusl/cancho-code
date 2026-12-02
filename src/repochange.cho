@@ -418,6 +418,7 @@ fn task_text[&h, &k, &r, &o, &sd, &sc](heap: &!h Heap, kind: &k [byte], request:
             b = buffer.append(heap, b, "The tests you add or change must call the public function(s) you add or replace.\n");
         }
     }
+    b = buffer.append(heap, b, "A test the request writes out is its writer's proposal, and no one has run it. If such a test fails because the test is wrong (it asserts what the request does not mean), correct the test so that it checks what the request means, and keep the change the request asks for.\n");
     if len(sdir) > 0 {
         b = buffer.append(heap, b, "This repository also has script tests: the files under ");
         b = buffer.append(heap, b, sdir);
@@ -716,7 +717,7 @@ fn project_gate[&h, &x, &c, &w, &k, &n](heap: &!h Heap, exec: &x Exec(""), clock
         if code != 0 {
             var d = buffer.empty(heap, 64);
             borrow said as &sq in {
-                d = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);
+                d = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);
             }
             borrow d as &dr in {
                 rep = change.error_line(heap, rep, "tests-failed", "cancho.toml", buffer.bytes(dr));
@@ -1147,7 +1148,7 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
                         if code != 0 {
                             var d = buffer.empty(heap, 64);
                             borrow said as &sq in {
-                                d = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);
+                                d = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);
                             }
                             borrow d as &dr in {
                                 rep = change.error_line(heap, rep, "tests-failed", tf, buffer.bytes(dr));
