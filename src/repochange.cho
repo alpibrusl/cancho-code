@@ -21,7 +21,7 @@ import splice;
 import std.buffer;
 import std.bytes;
 import std.io;
-import std.process;
+import testprobe;
 import textedges;
 
 // A word that goes into a shell command line: letters, digits and . _ / + : = @ % , - only.
@@ -40,47 +40,9 @@ pub fn plain[&a](text: &a [byte]) -> [] bool {
 
 // ---- a shell script, run ---------------------------------------------------------------------------------------------------------------
 
-// Run `script` with `/bin/sh -c`, standard error folded into standard output by the script itself where it wants that. The answer: the exit code (-1: it
-// timed out, produced too much, was killed or could not run), and what it printed (at most `most` bytes).
+// Run `script` with `/bin/sh -c` (`testprobe.sh`): the exit code (-1: it timed out, produced too much, was killed or could not run), and what it printed.
 fn sh[&h, &x, &c, &k](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, script: &k [byte], most: int, timeout: int) -> [heap, exec(""), clock, poll] (int, buffer.Buffer) {
-    var argv = buffer.append(heap, buffer.empty(heap, len(script) + 8), "-c\0");
-    argv = buffer.append(heap, argv, script);
-    argv = buffer.append(heap, argv, "\0");
-    var code = 0 - 1;
-    var said = buffer.empty(heap, 16);
-    match process.channels() {
-        process.Channels::Failed(e) => {
-        }
-        process.Channels::Ok(to_child, child_in, from_child, child_out) => {
-            borrow argv as &av in {
-                match exec_spawn(exec, "/bin/sh", buffer.bytes(av), "PATH=/usr/local/bin:/usr/bin:/bin\0", Stdio::Pipe(child_in), Stdio::Pipe(child_out), Stdio::Null) {
-                    Spawned::Failed(e) => {
-                        process.close(to_child, from_child);
-                    }
-                    Spawned::Ok(child) => {
-                        let (out, ran) = process.capture(heap, clock, child, to_child, from_child, "", most, timeout);
-                        buffer.drop(heap, said);
-                        said = out;
-                        match ran {
-                            process.Ran::Code(n) => {
-                                code = n;
-                            }
-                            process.Ran::TimedOut => {
-                            }
-                            process.Ran::TooMuch => {
-                            }
-                            process.Ran::Signaled(s) => {
-                            }
-                            process.Ran::Failed(e) => {
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    buffer.drop(heap, argv);
-    return (code, said);
+    return testprobe.sh(heap, exec, clock, script, most, timeout);
 }
 
 // `a`, `b`, `c` one after the other, on the heap.
@@ -1183,6 +1145,17 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
         }
         buffer.drop(heap, all_said);
     }
+    // which assertion of a trapped test fails first: a note before the refusal (docs/repo-patch.md, "What a failed run says")
+    var probe = buffer.empty(heap, 16);
+    borrow rep as &r8 in {
+        borrow test_files as &tf8 in {
+            buffer.drop(heap, probe);
+            probe = testprobe.assertion_note(heap, exec, clock, fs, wd, checker, buffer.bytes(r8), buffer.bytes(tf8), tables != 0, test_ms);
+        }
+        probe = buffer.append(heap, probe, buffer.bytes(r8));
+    }
+    buffer.drop(heap, rep);
+    rep = probe;
     var built_clean = false;
     borrow rep as &r9 in {
         built_clean = len(buffer.bytes(r9)) == 0;

@@ -21,6 +21,9 @@ edition 7;
 //   constraint FILE              `change.constraint_problem` on a constraints file: `ok`, or `LINE<TAB>why`
 //   violate CFILE RECORDS LINES  `change.violations` of a constraints file against delta lines and LINES lines added to src/: the [CHANGE_ERROR] lines
 //   scope REQUEST                `selection.in_scope`: the lines of REQUEST outside its out-of-scope parts, the ones whose names select
+//   trapped OUTPUT               `change.trapped_test`: `NAME<TAB>SET` of the first trapped test (its module cut off), or `none`
+//   assertions FILE NAMEFILE     `change.assertion_at` for k = 1, 2, ...: `BLOCKS<TAB>` and the note line on each assertion of function NAME (NAMEFILE's text)
+//   cut FILE NAMEFILE K          `change.cut_after`: FILE with function NAME (the text of NAMEFILE) cut after its K-th assertion, or `none`
 //   testsets TOML                `change.test_sets`: the files each [[test]] set of a cancho.toml compiles, `NAME: file file` per set
 //   listcheck LIST BUNDLE        `selection.list_problem`: `ok`, or the first line of a `--select-from` LIST that is not a file of BUNDLE
 //   failures OUTPUT [WDFILE DIR] `change.failures_of` with 300 bytes: what a failed run says, cut so that the failures survive (WDFILE holds
@@ -261,6 +264,66 @@ fn main(world: World) -> [] int {
                                         buffer.write(i, cr);
                                     }
                                     buffer.drop(hh, cut);
+                                    status = 0;
+                                } else if n == 3 && bytes.equal(mode, "trapped") {
+                                    let (nf, nt, sf, st) = change.trapped_test(t1[0..n1]);
+                                    if nf < 0 {
+                                        io.write_all(i, "none\n");
+                                    } else {
+                                        io.write_all(i, change.bare_name(t1[nf..nt]));
+                                        io.write_all(i, "\t");
+                                        if sf >= 0 {
+                                            io.write_all(i, t1[sf..st]);
+                                        }
+                                        io.write_all(i, "\n");
+                                    }
+                                    status = 0;
+                                } else if n == 4 && bytes.equal(mode, "assertions") {
+                                    let fname = bytes.trim(t2[0..n2]);
+                                    let (open, close) = change.fn_body(t1[0..n1], fname);
+                                    if open < 0 {
+                                        io.write_all(i, "no function\n");
+                                    }
+                                    var k = 1;
+                                    var going = open >= 0;
+                                    while going {
+                                        let (s, e, blocks) = change.assertion_at(t1[0..n1], open, close, k);
+                                        if s < 0 {
+                                            going = false;
+                                        } else {
+                                            let note = change.assertion_note(hh, fname, "F", change.line_at(t1[0..n1], s), t1[s..e]);
+                                            var line = buffer.push_nat(hh, buffer.empty(hh, 16), blocks);
+                                            line = buffer.append(hh, line, "\t");
+                                            borrow note as &nr in {
+                                                line = buffer.append(hh, line, buffer.bytes(nr));
+                                            }
+                                            buffer.drop(hh, note);
+                                            borrow line as &lr in {
+                                                buffer.write(i, lr);
+                                            }
+                                            buffer.drop(hh, line);
+                                            k = k + 1;
+                                        }
+                                    }
+                                    status = 0;
+                                } else if n == 5 && bytes.equal(mode, "cut") {
+                                    let (open, close) = change.fn_body(t1[0..n1], bytes.trim(t2[0..n2]));
+                                    var k = 0;
+                                    var x = 0;
+                                    while x < len(arg(g, 4)) {
+                                        k = k * 10 + int_of(arg(g, 4)[x]) - 48;
+                                        x = x + 1;
+                                    }
+                                    let (s, e, blocks) = change.assertion_at(t1[0..n1], open, close, k);
+                                    if open < 0 || s < 0 {
+                                        io.write_all(i, "none\n");
+                                    } else {
+                                        let cut = change.cut_after(hh, t1[0..n1], e, blocks, close);
+                                        borrow cut as &cr in {
+                                            buffer.write(i, cr);
+                                        }
+                                        buffer.drop(hh, cut);
+                                    }
                                     status = 0;
                                 } else if n == 3 && bytes.equal(mode, "testsets") {
                                     let sets = change.test_sets(hh, t1[0..n1]);
