@@ -28,8 +28,12 @@
 #   not run    a test the change adds in a file the repository does not run (not tests/NAME_test.cho; in a project, of no [[test]]): `test-not-run`
 #   project    a repository whose cancho.toml has a [[bin]] or a [[test]] (here with a `main` under src/): the gate is the project's own `cancho build`
 #              (`build-failed`) and `cancho test` (`tests-failed`), a project with no [[test]] is `no-tests`, the base probe of a bug runs the project's
-#              tests, and a cancho.toml with neither table changes nothing
-#   scope      the out-of-scope parts of a request name nothing (src/selection.cho `in_scope`, pure and through the driver); `bundle.files`
+#              tests, and a cancho.toml with neither table changes nothing; the task names the files each [[test]] set compiles, and a compiler
+#              error is said from its path in the checkout, under a header of its own
+#   assertion  a trapped test of the change: the next attempt is told which of its assertions fails first (src/testprobe.cho), in a plain
+#              repository and in a project's region; none when the asserts are in a loop
+#   scope      the out-of-scope parts of a request name nothing (src/selection.cho `in_scope`, pure and through the driver), nor does code it
+#              quotes under "Today:" or "Before:"; `bundle.files`
 #   select     --select-from: a retry's list chooses what is shown in full (`select-from-missing`, `select-from-too-large`, usage)
 #   unchanged  `empty-change` without --allow-unchanged; with it the verdict `unchanged`, exit 0, an empty patch
 #   static     the driver never runs git (no `git` word in its code outside comments)
@@ -159,11 +163,29 @@ M = [
  ("unchanged-without-the-option", "repochange.cho", "} else if unchanged_ok && mcode == 1 {", "} else if mcode == 1 {"),
  ("unchanged-said-done", "repochange.cho", '"[CHANGE_VERDICT]\\tunchanged\\n"', '"[CHANGE_VERDICT]\\tdone\\n"'),
  ("unchanged-not-offered", "repochange.cho", "    if unchanged_ok {\n        b = buffer.append", "    if false {\n        b = buffer.append"),
- ("failures-cut-from-the-head", "repochange.cho", 'd = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"', 'd = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"'),
+ ("failures-cut-from-the-head", "repochange.cho", 'd = change.failures_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000, wd, "/check");\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"', 'd = head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1000);\n            }\n            borrow d as &dr in {\n                rep = change.error_line(heap, rep, "tests-failed", "cancho.toml"'),
  ("failures-not-kept", "change.cho", "        } else if says_failure(ln) {\n            keep = true;", "        } else if false {\n            keep = true;"),
  ("failures-without-their-set", "change.cho", "b = buffer.append(heap, b, text[set_from..set_to]);", ""),
  ("failures-heading-alone", "change.cho", "                after = 6;", "                after = 0;"),
- ("failures-no-end", "change.cho", "    return buffer.append(heap, b, text[from..len(text)]);\n}\n\n// ---- what a change", "    return b;\n}\n\n// ---- what a change"),
+ ("failures-no-end", "change.cho", "    return buffer.append(heap, b, text[from..len(text)]);\n}\n\n// ---- what each test set", "    return b;\n}\n\n// ---- what each test set"),
+ ("failures-error-under-its-set", "change.cho", "                own = ef >= 0;", "                own = false;"),
+ ("failures-error-with-the-work-dir", "change.cho", "        b = buffer.append(heap, b, ln[from..len(ln)]);", "        b = buffer.append(heap, b, ln);"),
+ ("failures-error-context-under-the-set", "change.cho", "                own = own_run;", "                own = false;"),
+ ("test-sets-not-told", "repochange.cho", '    if len(sets) > 0 {\n        b = buffer.append(heap, b, "Each test set', '    if false {\n        b = buffer.append(heap, b, "Each test set'),
+ ("test-sets-any-table", "change.cho", 'in_test = bytes.starts_with(ln, "[[test]]");', 'in_test = bytes.starts_with(ln, "[[");'),
+ ("test-sets-one-line-lists", "change.cho", "                        p = line_end(toml, p) - 1;", "                        bad = true;"),
+ ("today-block-read", "selection.cho", "            quoted = true;\n", ""),
+ ("today-block-runs-on", "selection.cho", "        if fence == false {\n            quoted = false;\n        }", ""),
+ ("today-word-not-before", "selection.cho", 'return word_at(line, p, "today") || word_at(line, p, "before");', 'return word_at(line, p, "today");'),
+ ("today-paragraph-start-only", "selection.cho", " || quotes_current(request[near_from..near_to])) {", ") {"),
+ ("today-list-marker-not-skipped", "selection.cho", "    if is_item(rest) {\n        while", "    if false {\n        while"),
+ ("today-block-after-a-block", "selection.cho", "            // a fence introduces nothing: the block after a block is read\n            para_from = i;\n            para_to = e;\n", ""),
+ ("assertion-probe-off", "repochange.cho", "probe = testprobe.assertion_note(heap, exec, clock, fs, wd, checker, buffer.bytes(r8), buffer.bytes(tf8), tables != 0, test_ms);", "probe = buffer.empty(heap, 16);"),
+ ("assertion-probe-cut-before", "testprobe.cho", "let cut = change.cut_after(heap, t, end, blocks, close);", "let cut = change.cut_after(heap, t, s, blocks, close);"),
+ ("assertion-probe-stops-on-a-pass", "testprobe.cho", "} else if len(buffer.bytes(psq)) == 0 {", "} else {"),
+ ("assertion-probe-trap-not-seen", "change.cho", "                    trapped = true;\n", "                    trapped = false;\n"),
+ ("assertion-probe-not-in-a-region", "change.cho", 'bytes.starts_with(head, "region ") == false && ', ""),
+ ("assertion-probe-plain-as-project", "testprobe.cho", '    if project && (sf < 0 || change.word_ok(rep[sf..st]) == false) {', '    if sf < 0 || change.word_ok(rep[sf..st]) == false {'),
  ("dictated-test-not-offered", "repochange.cho", "A test the request writes out is its writer's proposal", "A test"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
@@ -223,7 +245,7 @@ hasnt() { case "$2" in *"$3"*) echo "FAIL: $1: '$3' should not be in: $(printf '
     || { cat "$d/build.err" >&2; echo "pure gate did not build" >&2; exit 2; }
 "$CANCHO" build "$root/tests/programs/build.cho" "$SRC/build.cho" "$SRC/project.cho" "$SRC/plan.cho" "$SRC/driver.cho" \
     "$SRC/checker.cho" "$SRC/signature.cho" "$SRC/loop_check.cho" "$SRC/snapshot.cho" "$SRC/trail.cho" \
-    "$SRC/acceptance.cho" "$SRC/splice.cho" "$SRC/pool.cho" "$SRC/parallel.cho" "$SRC/library.cho" "$SRC/cases.cho" "$SRC/change.cho" "$SRC/repochange.cho" "$SRC/selection.cho" "$SRC/textedges.cho" \
+    "$SRC/acceptance.cho" "$SRC/splice.cho" "$SRC/pool.cho" "$SRC/parallel.cho" "$SRC/library.cho" "$SRC/cases.cho" "$SRC/change.cho" "$SRC/repochange.cho" "$SRC/testprobe.cho" "$SRC/selection.cho" "$SRC/textedges.cho" \
     --std -o "$d/cb" >/dev/null 2>"$d/build2.err" || { cat "$d/build2.err" >&2; echo "gate did not build" >&2; exit 2; }
 G="$d/gate"
 F="$root/tests/fixtures/repochange"
@@ -471,6 +493,78 @@ Out of scope: `a`
 expect "scope: a request with no such part is all of it" "$(scope 'Make `double` exact.
 Nothing is out of scope.')" 'Make `double` exact.
 Nothing is out of scope.'
+# a fenced block that quotes the current code ("Today:", "Before:") is not read (selection.in_scope; R-14, tools 69); the code under "After:" is
+expect "scope: a Today block is not read, fences and all" "$(scope 'Fix `keep`.
+
+Today:
+```
+let x = drop_me(1);
+```
+')" 'Fix `keep`.
+
+Today:'
+expect "scope: a Before block with a list marker, bold, lower case and a blank line; the After block is read" "$(scope '2. **before** the fix, it reads:
+
+```cancho
+old_name(x);
+```
+After:
+```cancho
+new_name(x);
+```
+')" '2. **before** the fix, it reads:
+
+After:
+```cancho
+new_name(x);
+```'
+expect "scope: a Today paragraph over two lines; the block after a block, Todays, and a heading Before with tildes" "$(scope '- Today the loop
+  wraps over two lines:
+```
+wrapped(1);
+```
+```
+next_block(2);
+```
+Todays:
+```
+plural(3);
+```
+## Before
+~~~
+heading_quoted(4);
+~~~
+')" '- Today the loop
+  wraps over two lines:
+```
+next_block(2);
+```
+Todays:
+```
+plural(3);
+```
+## Before'
+expect "scope: the line before the fence starts with Today, the paragraph does not" "$(scope 'Fix it.
+Today it reads:
+```
+quoted_here(1);
+```
+')" 'Fix it.
+Today it reads:'
+expect "scope: a name in a Today block and in the prose is read; a Before: line inside a Today block opens nothing" "$(scope 'Today:
+```
+both_here(1);
+```
+Call both_here once.
+Today:
+```
+Before:
+```
+inner_read(2);
+')" 'Today:
+Call both_here once.
+Today:
+inner_read(2);'
 # a --select-from list against a bundle (selection.list_problem)
 printf '=== FILE src/a.cho\nedition 7;\n=== FILE tests/a_test.cho\nedition 7;\n' > "$d/lc-bundle"
 lc() { printf "$1" > "$d/lc-list"; "$G" listcheck "$d/lc-list" "$d/lc-bundle"; }
@@ -502,6 +596,66 @@ has "failures: a compiler error with its two lines" "$out" "src/a.cho:3:1: error
     ^^^^^"
 out=$(fl "$ok8$ok8$ok8${ok8}the last line\n")
 has "failures: nothing failed by name, the end is kept" "$out" "the last line"
+# what each test set of a project compiles, for the task (change.test_sets; R-14, gateway 71)
+ts() { printf "$1" > "$d/ts.toml"; "$G" testsets "$d/ts.toml"; }
+expect "test sets: gateway 71's shape, a [[bin]] and dependencies not read" "$(ts '[package]\nname = "g"\n\n[dependencies.tls]\ngit = "x"\n\n[[bin]]\nname = "gateway"\nsources = ["src/a.cho", "src/b.cho"]\n\n[[test]]\nname = "accesslog"\nsources = ["src/out.cho", "src/accesslog.cho", "tests/accesslog_test.cho"]\nstd = true\n\n[[test]]\nname = "jwt"  # the tokens\nsources = ["src/jwt.cho", "tests/jwt_test.cho"]\nstd = true\n')" "$(printf 'accesslog: src/out.cho src/accesslog.cho tests/accesslog_test.cho\njwt: src/jwt.cho tests/jwt_test.cho')"
+expect "test sets: a list over several lines, with a comment and a trailing comma; indented keys; sources before name" "$(ts '[[test]]\n  sources = [\n    "src/a.cho", # the code\n    "tests/a_test.cho",\n]\n  name = "a"\n')" "a: src/a.cho tests/a_test.cho"
+expect "test sets: no name, no list, an unclosed list, a bad string, a word in the list: each left out" "$(ts '[[test]]\nsources = ["a.cho"]\n[[test]]\nname = "b"\n[[test]]\nname = "c"\nsources = ["c.cho"\n[[test]]\nname = "d\\\\x"\nsources = ["d.cho"]\n[[test]]\nname = "e"\nsources = [e.cho]\n[[test]]\nname = "f"\nsources = ["f.cho"]\n')" "f: f.cho"
+expect "test sets: none" "$(ts '[package]\nname = "p"\n[[bin]]\nname = "b"\nsources = ["src/b.cho"]\n')" ""
+expect "test sets: empty and torn files" "$(ts '[[test]]\nname = "x"\nsources = ["')" ""
+# which assertion of a trapped test fails first: the pure parts (change.trapped_test, fn_body, assertion_at, cut_after; R-14, gateway 68)
+trp() { printf '%b' "$1" > "$d/tr.txt"; "$G" trapped "$d/tr.txt"; }
+expect "trapped: the first trapped test, its module cut off, and its set" "$(trp '== test problem\ntest m.test_a ... FAILED\ntest m.test_b ... FAILED\n\nfailures:\n\n---- m.test_a ----\nat x\n\n---- m.test_b ----\ntrapped: killed by signal 4\n')" "$(printf 'test_b\tproblem')"
+expect "trapped: the set as a refusal's first line" "$(trp '[CHANGE_ERROR]\ttests-failed\tcancho.toml\t== test jwt\n---- test_x ----\ntrapped: killed by signal 4\n')" "$(printf 'test_x\tjwt')"
+expect "trapped: none, and no set" "$(trp 'test t ... FAILED\n---- t ----\npanicked\n')" "none"
+expect "trapped: a plain run has no set" "$(trp '---- t ----\ntrapped: killed by signal 4\n')" "$(printf 't\t')"
+cat > "$d/as.cho" <<'EOT'
+fn test_shape() -> [] int {
+    // a comment before the first one
+    test.assert(f(1) == 2);
+    let s = "test.assert(not_this);";
+    region a {
+        let b = alloc_slice[a](4, byte_of(0));
+        test.assert_eq(len(b),
+            4);
+        borrow b as &r in {
+            test.assert_ne(g(r), 0);
+        }
+        while k < 2 {
+            test.assert(k < 2);
+        }
+        if p {
+            test.assert(p);
+        }
+        let o = Pair { a: 1, b: 2 };
+    }
+    test.assert(h(Pair { a: 1, b: 2 }) == 3);
+    return 0;
+}
+EOT
+printf 'test_shape' > "$d/as.name"
+expect "assertions: top level, a region, a borrow; not a string, a loop or a branch; a literal is not a block" "$("$G" assertions "$d/as.cho" "$d/as.name" | cut -f1,5)" "$(printf '0\tthe first assertion that fails in test_shape is line 3 of F: test.assert(f(1) == 2);\n1\tthe first assertion that fails in test_shape is line 7 of F: test.assert_eq(len(b), 4);\n2\tthe first assertion that fails in test_shape is line 10 of F: test.assert_ne(g(r), 0);\n0\tthe first assertion that fails in test_shape is line 20 of F: test.assert(h(Pair { a: 1, b: 2 }) == 3);')"
+expect "cut: after the second, its blocks closed, the rest of the file kept" "$("$G" cut "$d/as.cho" "$d/as.name" 2 | sed -n '7,12p')" "$(printf '        test.assert_eq(len(b),\n            4);\nreturn 0;\n}\n}\n')"
+expect "cut: past the last is none" "$("$G" cut "$d/as.cho" "$d/as.name" 5)" "none"
+printf 'test_other' > "$d/as.none"
+expect "assertions: no such function" "$("$G" assertions "$d/as.cho" "$d/as.none")" "no function"
+# a compiler error written into another set's output (R-14, gateway 71): kept from its path, relative to the checkout, under a header of its own
+printf '/w/x' > "$d/fl-wd.txt"
+flw() { printf "$1" > "$d/fl.txt"; "$G" failures "$d/fl.txt" "$d/fl-wd.txt" /check; }
+err71="== test jwt\nrunning 3 tests\n${ok8}test test_exp_is_v/w/x/check/tests/accesslog_test.cho:7:1: error: The name is not in scope\n    import gateway.shared;\n    ^^^^^^^^^^\n"
+out=$(flw "$ok8$ok8$err71$ok8${ok8}test result: ok. 36 passed; 0 failed\n")
+has "failures: a compiler error mid-line is kept from its path, relative" "$out" "== error in tests/accesslog_test.cho
+tests/accesslog_test.cho:7:1: error: The name is not in scope
+    import gateway.shared;
+    ^^^^^^^^^^"
+hasnt "failures: not under the set whose line it landed in" "$out" "== test jwt"
+hasnt "failures: not with the work directory" "$out" "/w/x/check/"
+hasnt "failures: not after that set's test name" "$out" "test_exp_is_vtests"
+printf '/v/x' > "$d/fl-wd2.txt"
+expect "failures: the work directory written through a link, still cut" "$(printf 'test t ... /private/v/x/check/tests/a.cho:3:1: error: no\n' > "$d/fl.txt"; "$G" failures "$d/fl.txt" "$d/fl-wd2.txt" /check)" "$(printf '== error in tests/a.cho\ntests/a.cho:3:1: error: no')"
+expect "failures: short output, an error kept from its path too" "$(flw 'a\ntest t ... /w/x/check/src/a.cho:3:1: error: no\n  x\n')" "$(printf 'a\n== error in src/a.cho\nsrc/a.cho:3:1: error: no\n  x')"
+expect "failures: an error with a relative path, from its path" "$(fl 'test t ... src/a.cho:3:1: error: no\n')" "$(printf '== error in src/a.cho\nsrc/a.cho:3:1: error: no')"
+expect "failures: an error: line without a path is a line" "$(fl 'error: the build failed\n')" "error: the build failed"
 
 # ---- the driver ---------------------------------------------------------------------------------------------------------------------------
 R="$root/tests/repochange"
@@ -531,6 +685,7 @@ chmod -R u+w "$rp"
 expect "happy: exit" "$r" 0
 expect "happy: verdict" "$(verdict "$out")" done
 expect "happy: one attempt, passed" "$(attempts "$out")" "1:passed"
+hasnt "happy: a repository with no cancho.toml has no test sets in its task" "$(cat "$rc/task.1")" "Each test set compiles"
 expect "happy: the original is byte for byte what it was" "$(tree_hash "$rp")" "$before"
 [ -d "$w/base/.git" ] && { echo "FAIL: happy: .git was copied" >&2; fail=1; }
 [ -s "$w/change.patch" ] || { echo "FAIL: happy: no change.patch" >&2; fail=1; }
@@ -1205,6 +1360,51 @@ sed -i.bak -e 's|mathx.half(9) == 4|mathx.half(9) == 3|' -e '/^module mathx_test
 printf '%s\npub fn test_half_zero() -> [] int { test.assert(mathx.half(0) == 0); return 0; }\n' "$HALF" > "$rc/reply.1"
 printf '%s\npub fn test_half_ten() -> [] int { test.assert(mathx.half(10) == 5); return 0; }\n' "$HALF" > "$rc/reply.2"
 out=$(run "$rp" "$rc" "$w" bug); expect "project, bug, no module line: a test that passes on the base is refused, the retry passes" "$(attempts "$out")" "1:refused:test-passes-on-base 2:passed"
+# a project whose test set compiles only its own files (R-14, gateway 71): a test that imports what its set does not compile is a compiler error,
+# said under a header of its own, from its path in the checkout; and the task names the files each set compiles
+otherproject() {
+    r=$(newproject)
+    printf '\n[[test]]\nname = "other"\nsources = ["tests/other_test.cho"]\nstd = true\n' >> "$r/cancho.toml"
+    printf 'edition 7;\n\nimport std.test;\n\npub fn test_other() -> [] int {\n    test.assert(1 + 1 == 2);\n    return 0;\n}\n' > "$r/tests/other_test.cho"
+    echo "$r"
+}
+rp=$(otherproject); rc=$(newrc); w="$d/w-proj-scope"
+printf '=== FILE tests/other_test.cho\nimport mathx;\n\npub fn test_other_double() -> [] int { test.assert(mathx.double(1) == 2); return 0; }\n' > "$rc/reply.1"
+printf '%s\n' "$PLUS" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2); expect "project: a test that imports what its set does not compile is tests-failed" "$(attempts "$out")" "1:refused:tests-failed 2:passed"
+has "project: the compiler error under a header of its own, from its path" "$(cat "$rc/feedback.2")" "== error in tests/other_test.cho
+tests/other_test.cho:"
+hasnt "project: the error is not said with the copy it ran in" "$(cat "$rc/feedback.2")" "/check/tests/other_test.cho"
+has "project: the task names the files each test set compiles" "$(cat "$rc/task.1")" "Each test set compiles only the files it names in cancho.toml; a test in one of its files can use only these:
+mathx: src/mathx.cho tests/mathx_test.cho
+other: tests/other_test.cho"
+# which assertion of a trapped test fails first (testprobe.assertion_note; R-14, gateway 68: nine asserts, `trapped: killed by signal 4`, and a
+# wrong dictated assertion kept for eight attempts). Three asserts, the second wrong: the next attempt is told its line and its text
+THREE='=== FILE tests/mathx_test.cho
+pub fn test_three() -> [] int {
+    test.assert(mathx.double(1) == 2);
+    test.assert(mathx.double(2) == 5);
+    test.assert(mathx.double(3) == 6);
+    return 0;
+}'
+rp=$(newrepo); rc=$(newrc); w="$d/w-probe"
+printf '%s\n' "$THREE" > "$rc/reply.1"; printf '%s\n' "$THREE" | sed 's/== 5/== 4/' > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2); expect "assertion probe: tests-failed, the retry passes" "$(attempts "$out")" "1:refused:tests-failed 2:passed"
+l=$(grep -n 'mathx.double(2) == 4' "$w/tree/tests/mathx_test.cho" | cut -d: -f1)
+has "assertion probe: the feedback names the second assertion, its line and its text" "$(cat "$rc/feedback.2")" "[CHANGE_NOTE]	first-failing-assertion	tests/mathx_test.cho	the first assertion that fails in mathx_test.test_three is line $l of tests/mathx_test.cho: test.assert(mathx.double(2) == 5);"
+expect "assertion probe: the note comes before the refusal" "$(head -1 "$rc/feedback.2" | cut -f1,2)" "$(printf '[CHANGE_NOTE]\tfirst-failing-assertion')"
+expect "assertion probe: the tags are the refusal's" "$(printf '%s\n' "$out" | grep -c 'refused:first-failing')" 0
+# in a project, inside a region (gateway 68's shape), run as the project runs its set
+rp=$(newproject); rc=$(newrc); w="$d/w-probe-proj"
+printf '=== FILE tests/mathx_test.cho\npub fn test_region() -> [] int {\n    region a {\n        let buf = alloc_slice[a](4, byte_of(0));\n        test.assert(len(buf) == 4);\n        test.assert(mathx.double(2) == 5);\n        test.assert(mathx.double(3) == 6);\n    }\n    return 0;\n}\n' > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1); expect "assertion probe, project: tests-failed" "$(attempts "$out")" "1:refused:tests-failed"
+l=$(grep -n 'mathx.double(2) == 5' "$w/tree/tests/mathx_test.cho" | cut -d: -f1)
+has "assertion probe, project: the assertion in the region is named" "$out" "the first assertion that fails in mathx_test.test_region is line $l of tests/mathx_test.cho: test.assert(mathx.double(2) == 5);"
+# the asserts are in a loop, where a cut would change what runs: no note, the refusal as before
+rp=$(newrepo); rc=$(newrc); w="$d/w-probe-none"
+printf '=== FILE tests/mathx_test.cho\npub fn test_loop() -> [] int {\n    var i = 0;\n    while i < 3 {\n        test.assert(mathx.double(i) == i * 2 + i / 2);\n        i = i + 1;\n    }\n    return 0;\n}\n' > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1); expect "assertion probe, nothing to cut: tests-failed" "$(attempts "$out")" "1:refused:tests-failed"
+hasnt "assertion probe, nothing to cut: no note" "$out" "first-failing-assertion"
 # ---- script tests: what is wrong in a program's main is proven by a script that runs the built program (docs/repo-patch.md, "Script tests") ----
 # the project's program exits 1 instead of 0 (the bug is in `main`, which no test function can call); tests/scripts/ holds scripts run with sh
 scriptproject() {
@@ -1476,6 +1676,18 @@ rp=$(bigrepo); rc=$(newrc); w="$d/w-oos-cost"
 out=$(req="$d/change-oos-cost.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes); expect "out of scope, costs: exit 2" "$?" 2
 has "out of scope, costs: the name in scope" "$out" '`double` '
 hasnt "out of scope, costs: not the one out of scope" "$out" '`half` '
+# a name only in a fenced block that quotes the current code ("Today:") is not a seed (R-14, tools 69: no backticks, so every word names);
+# the same block under another paragraph is read
+printf 'Make double add the number to itself instead of multiplying.\n\nToday:\n```\nlet h = half(x);\n```\n' > "$d/change-today.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-today"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(req="$d/change-today.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500); expect "today block: verdict" "$(verdict "$out")" done
+has "today block: one seed" "$out" "[CHANGE_SELECTION]	1	"
+hasnt "today block: a name only in the quoted code is not shown" "$(cat "$rc/bundle.1")" "return x / 2;"
+has "today block: the model is still given the whole request" "$(cat "$rc/task.1")" "let h = half(x);"
+sed 's/^Today:/Then:/' "$d/change-today.txt" > "$d/change-then.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-then"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(req="$d/change-then.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500); expect "a block under another paragraph: verdict" "$(verdict "$out")" done
+has "a block under another paragraph: its name is shown" "$(cat "$rc/bundle.1")" "return x / 2;"
 # a script test named only out of scope is not shown
 printf 'The program exits 1.\n\nOut of scope: tests/scripts/long.sh stays as it is.\n' > "$d/change-oos-script.txt"
 rp=$(scriptproject); rc=$(newrc); w="$d/w-oos-script"; printf '%s\n%s\n' "$MAIN" "$EXITS" > "$rc/reply.1"
@@ -1574,7 +1786,7 @@ rp=$(newrepo); rc=$(newrc); out=$(run "$rp" "$rc" "$d/w-unch-bad" refactor --all
 has "usage --allow-unchanged no: said" "$out" "--allow-unchanged takes yes"
 
 # static: the driver never runs git
-code=$(grep -v '^[[:space:]]*//' "$SRC/repochange.cho" "$SRC/selection.cho" "$SRC/textedges.cho" "$SRC/change.cho" | grep -E 'git (push|commit|add|checkout|clone|apply|fetch)|"git |/git ' | head -3)
+code=$(grep -v '^[[:space:]]*//' "$SRC/repochange.cho" "$SRC/testprobe.cho" "$SRC/selection.cho" "$SRC/textedges.cho" "$SRC/change.cho" | grep -E 'git (push|commit|add|checkout|clone|apply|fetch)|"git |/git ' | head -3)
 expect "static: no git in the driver" "$code" ""
 
 [ $fail -eq 0 ] && echo "repo.patch gate: ok"

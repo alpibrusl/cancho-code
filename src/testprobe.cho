@@ -1,0 +1,182 @@
+edition 7;
+
+module testprobe;
+
+// `testprobe` -- the processes `repochange` runs: a shell script (`sh`, `sh_in`), and the probe that finds which assertion of a trapped test fails
+// first (docs/repo-patch.md, "What a failed run says"). A failed `test.assert` traps, and the runner says `trapped: killed by signal 4` and nothing
+// about which assertion it was; the probe cuts the test function after its first assertion, then its second, ... in a scratch copy of the checked
+// tree, runs it, and the first cut that traps names the assertion. What a file says and how it is cut are `change`'s pure functions.
+
+import change;
+import std.buffer;
+import std.bytes;
+import std.process;
+
+// Run `script` with `/bin/sh -c`, standard error folded into standard output by the script itself where it wants that. The answer: the exit code (-1: it
+// timed out, produced too much, was killed or could not run), and what it printed (at most `most` bytes).
+pub fn sh[&h, &x, &c, &k](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, script: &k [byte], most: int, timeout: int) -> [heap, exec(""), clock, poll] (int, buffer.Buffer) {
+    return sh_in(heap, exec, clock, script, "", most, timeout);
+}
+
+// `sh` with `input` on the script's standard input.
+pub fn sh_in[&h, &x, &c, &k, &n](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, script: &k [byte], input: &n [byte], most: int, timeout: int) -> [heap, exec(""), clock, poll] (int, buffer.Buffer) {
+    var argv = buffer.append(heap, buffer.empty(heap, len(script) + 8), "-c\0");
+    argv = buffer.append(heap, argv, script);
+    argv = buffer.append(heap, argv, "\0");
+    var code = 0 - 1;
+    var said = buffer.empty(heap, 16);
+    match process.channels() {
+        process.Channels::Failed(e) => {
+        }
+        process.Channels::Ok(to_child, child_in, from_child, child_out) => {
+            borrow argv as &av in {
+                match exec_spawn(exec, "/bin/sh", buffer.bytes(av), "PATH=/usr/local/bin:/usr/bin:/bin\0", Stdio::Pipe(child_in), Stdio::Pipe(child_out), Stdio::Null) {
+                    Spawned::Failed(e) => {
+                        process.close(to_child, from_child);
+                    }
+                    Spawned::Ok(child) => {
+                        let (out, ran) = process.capture(heap, clock, child, to_child, from_child, input, most, timeout);
+                        buffer.drop(heap, said);
+                        said = out;
+                        match ran {
+                            process.Ran::Code(n) => {
+                                code = n;
+                            }
+                            process.Ran::TimedOut => {
+                            }
+                            process.Ran::TooMuch => {
+                            }
+                            process.Ran::Signaled(s) => {
+                            }
+                            process.Ran::Failed(e) => {
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    buffer.drop(heap, argv);
+    return (code, said);
+}
+
+// A file's bytes (at most 1 MiB), or false when it is not there or too big.
+fn read_file[&h, &f, &p](heap: &!h Heap, fs: &f Fs(""), path: &p [byte]) -> [heap, fs_read("")] (buffer.Buffer, bool) {
+    let store = box_slice(heap, 1048577, byte_of(0));
+    var out = buffer.empty(heap, 16);
+    var ok = false;
+    borrow mut store as &!sw in {
+        let n = fs_read(fs, path, contents(sw));
+        if n >= 0 && n <= 1048576 {
+            ok = true;
+            out = buffer.append(heap, out, contents(sw)[0..n]);
+        }
+    }
+    unbox_slice(heap, store);
+    return (out, ok);
+}
+
+// The note on the first assertion that fails in the trapped test of a `tests-failed` report (`rep`), or nothing. The test's function must be in one of
+// the test files the change wrote (`files`, one path per line, read from `WORKDIR/tree`). In `WORKDIR/aprobe`, a copy of the tree the tests ran in
+// (`WORKDIR/check` in a project, else `WORKDIR/tree`), the function is cut after its k-th assertion (`change.assertion_at`, k from 1, at most 12) and
+// its tests run as the gate ran them (the project's `cancho test --test SET`, else `cancho test --std FILE src/*.cho`); the first k whose cut traps is
+// the one. A cut that passes leads to the next; one that does neither (it does not compile, it times out), an assertion that is not there, or a
+// whole budget of `test_ms` spent ends the probe with nothing: this is a hint, never a refusal.
+pub fn assertion_note[&h, &x, &c, &z, &w, &k, &r, &q](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, fs: &z Fs(""), wd: &w [byte], checker: &k [byte], rep: &r [byte], files: &q [byte], project: bool, test_ms: int) -> [heap, exec(""), clock, poll, fs_read("")] buffer.Buffer {
+    var note = buffer.empty(heap, 16);
+    let (nf, nt, sf, st) = change.trapped_test(rep);
+    if bytes.find(rep, "\ttests-failed\t") < 0 || nf < 0 {
+        return note;
+    }
+    let name = rep[nf..nt];
+    let bare = change.bare_name(name);
+    if project && (sf < 0 || change.word_ok(rep[sf..st]) == false) {
+        return note;
+    }
+    let deadline = clock_ms(clock) + test_ms;
+    var done = false;
+    var i = 0;
+    while i < len(files) && done == false {
+        var e = i;
+        while e < len(files) && int_of(files[e]) != 10 {
+            e = e + 1;
+        }
+        let file = files[i..e];
+        let path = buffer.append(heap, buffer.append(heap, buffer.append(heap, buffer.empty(heap, 64), wd), "/tree/"), file);
+        borrow path as &pr in {
+            let (text, ok) = read_file(heap, fs, buffer.bytes(pr));
+            borrow text as &tr in {
+                let t = buffer.bytes(tr);
+                let (open, close) = change.fn_body(t, bare);
+                if ok && open >= 0 && change.word_ok(file) {
+                    done = true;
+                    // the scratch copy of the tree the tests ran in
+                    var ran_in = "/tree ";
+                    if project {
+                        ran_in = "/check ";
+                    }
+                    var cp = buffer.append(heap, buffer.append(heap, buffer.empty(heap, 64), "rm -rf "), wd);
+                    cp = buffer.append(heap, buffer.append(heap, buffer.append(heap, cp, "/aprobe && cp -a "), wd), ran_in);
+                    cp = buffer.append(heap, buffer.append(heap, cp, wd), "/aprobe");
+                    var copied = false;
+                    borrow cp as &cq in {
+                        let (code, said) = sh(heap, exec, clock, buffer.bytes(cq), 4096, 120000);
+                        buffer.drop(heap, said);
+                        copied = code == 0;
+                    }
+                    buffer.drop(heap, cp);
+                    // the run: the cut file on standard input, written over the copy's, then the tests that hold it
+                    var run = buffer.append(heap, buffer.append(heap, buffer.empty(heap, 128), "exec 2>&1; cd "), wd);
+                    run = buffer.append(heap, buffer.append(heap, buffer.append(heap, run, "/aprobe && cat > "), file), " && ");
+                    run = buffer.append(heap, run, checker);
+                    if project {
+                        run = buffer.append(heap, buffer.append(heap, run, " test --test "), rep[sf..st]);
+                    } else {
+                        run = buffer.append(heap, buffer.append(heap, buffer.append(heap, run, " test --std "), file), " src/*.cho");
+                    }
+                    let heading = buffer.append(heap, buffer.append(heap, buffer.append(heap, buffer.empty(heap, 64), "---- "), name), " ----");
+                    var k = 1;
+                    var going = copied;
+                    while going && k <= 12 {
+                        let (s, end, blocks) = change.assertion_at(t, open, close, k);
+                        let left = deadline - clock_ms(clock);
+                        if s < 0 || left <= 0 {
+                            going = false;
+                        } else {
+                            let cut = change.cut_after(heap, t, end, blocks, close);
+                            borrow run as &rq in {
+                                borrow cut as &ctr in {
+                                    let (code, said) = sh_in(heap, exec, clock, buffer.bytes(rq), buffer.bytes(ctr), 262144, left);
+                                    borrow said as &sq in {
+                                        borrow heading as &hq in {
+                                            let passed = change.passed_in(heap, buffer.bytes(sq), bare);
+                                            borrow passed as &psq in {
+                                                if bytes.find(buffer.bytes(sq), buffer.bytes(hq)) >= 0 {
+                                                    buffer.drop(heap, note);
+                                                    note = change.assertion_note(heap, name, file, change.line_at(t, s), t[s..end]);
+                                                    going = false;
+                                                } else if len(buffer.bytes(psq)) == 0 {
+                                                    going = false;
+                                                }
+                                            }
+                                            buffer.drop(heap, passed);
+                                        }
+                                    }
+                                    buffer.drop(heap, said);
+                                }
+                            }
+                            buffer.drop(heap, cut);
+                        }
+                        k = k + 1;
+                    }
+                    buffer.drop(heap, heading);
+                    buffer.drop(heap, run);
+                }
+            }
+            buffer.drop(heap, text);
+        }
+        buffer.drop(heap, path);
+        i = e + 1;
+    }
+    return note;
+}
