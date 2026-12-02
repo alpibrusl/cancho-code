@@ -235,6 +235,41 @@ fn slurp_any[&h, &x, &c, &f, &p](heap: &!h Heap, exec: &x Exec(""), clock: &c Cl
     return (out, ok);
 }
 
+// The line that says a selection: `[CHANGE_SELECTION]<TAB>seeds<TAB>bytes<TAB>level<TAB>by`.
+fn selection_line[&h](heap: &!h Heap, out: buffer.Buffer, seeds: int, size: int, level: int, by: &static [byte]) -> [heap] buffer.Buffer {
+    var line = out;
+    line = buffer.append(heap, line, "[CHANGE_SELECTION]\t");
+    line = buffer.push_nat(heap, line, seeds);
+    line = buffer.push(heap, line, byte_of(9));
+    line = buffer.push_nat(heap, line, size);
+    line = buffer.push(heap, line, byte_of(9));
+    line = buffer.push_nat(heap, line, level);
+    line = buffer.push(heap, line, byte_of(9));
+    line = buffer.append(heap, line, by);
+    line = buffer.push(heap, line, byte_of(10));
+    return line;
+}
+
+// Write a selection as `WORKDIR/bundle.src`, `bundle.hidden` and `bundle.files`.
+fn write_selection[&h, &z, &w, &s, &i, &f](heap: &!h Heap, fs: &z Fs(""), wd: &w [byte], shown: &s [byte], hidden: &i [byte], files: &f [byte]) -> [heap, fs_write("")] int {
+    let src_path = cat3(heap, wd, "/bundle.src", "");
+    let hidden_path = cat3(heap, wd, "/bundle.hidden", "");
+    let files_path = cat3(heap, wd, "/bundle.files", "");
+    borrow src_path as &sp in {
+        fs_write(fs, buffer.bytes(sp), shown);
+    }
+    borrow hidden_path as &hp in {
+        fs_write(fs, buffer.bytes(hp), hidden);
+    }
+    borrow files_path as &fp in {
+        fs_write(fs, buffer.bytes(fp), files);
+    }
+    buffer.drop(heap, src_path);
+    buffer.drop(heap, hidden_path);
+    buffer.drop(heap, files_path);
+    return 0;
+}
+
 // The selection (`selection.select`) of the whole bundle (`WORKDIR/bundle.all`) for the request, from what `cancho ids --edges` said (`WORKDIR/edges.json`):
 // written as `WORKDIR/bundle.src`, with the functions whose body is not shown in `WORKDIR/bundle.hidden`. Level 0 first, level 1 when that is over `most`
 // bytes. 0 and the line that says it (`[CHANGE_SELECTION]<TAB>seeds<TAB>bytes<TAB>level`); or 1: over `most` at level 1 too (the line is then the size of that
@@ -248,9 +283,6 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u, &l](heap: &!h Heap, exec: &x Exec("
     var over = 0;
     let all_path = cat3(heap, wd, "/bundle.all", "");
     let edges_path = cat3(heap, wd, "/edges.json", "");
-    let src_path = cat3(heap, wd, "/bundle.src", "");
-    let hidden_path = cat3(heap, wd, "/bundle.hidden", "");
-    let files_path = cat3(heap, wd, "/bundle.files", "");
     borrow all_path as &ap in {
         borrow edges_path as &ep in {
             let (all, aok) = slurp_any(heap, exec, clock, fs, buffer.bytes(ap));
@@ -271,26 +303,10 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u, &l](heap: &!h Heap, exec: &x Exec("
                                         status = 1;
                                         over = len(buffer.bytes(sr));
                                     } else {
-                                        borrow src_path as &sp in {
-                                            fs_write(fs, buffer.bytes(sp), buffer.bytes(sr));
+                                        borrow files as &fr in {
+                                            write_selection(heap, fs, wd, buffer.bytes(sr), buffer.bytes(hr), buffer.bytes(fr));
                                         }
-                                        borrow hidden_path as &hp in {
-                                            fs_write(fs, buffer.bytes(hp), buffer.bytes(hr));
-                                        }
-                                        borrow files_path as &fp in {
-                                            borrow files as &fr in {
-                                                fs_write(fs, buffer.bytes(fp), buffer.bytes(fr));
-                                            }
-                                        }
-                                        line = buffer.append(heap, line, "[CHANGE_SELECTION]\t");
-                                        line = buffer.push_nat(heap, line, seeds);
-                                        line = buffer.push(heap, line, byte_of(9));
-                                        line = buffer.push_nat(heap, line, len(buffer.bytes(sr)));
-                                        line = buffer.push(heap, line, byte_of(9));
-                                        line = buffer.push_nat(heap, line, level);
-                                        line = buffer.push(heap, line, byte_of(9));
-                                        line = buffer.append(heap, line, by);
-                                        line = buffer.push(heap, line, byte_of(10));
+                                        line = selection_line(heap, line, seeds, len(buffer.bytes(sr)), level, by);
                                         status = 0;
                                     }
                                 }
@@ -299,6 +315,38 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u, &l](heap: &!h Heap, exec: &x Exec("
                             buffer.drop(heap, hidden);
                             buffer.drop(heap, files);
                             level = level + 1;
+                        }
+                        if status == 1 && len(list) == 0 {
+                            // the request names too much: its names alone, the heaviest left out (docs/repo-patch.md, "Narrowing")
+                            let (shown, hidden, files, seeds, dropped) = selection.narrower(heap, buffer.bytes(er), buffer.bytes(ar), request, touch, most);
+                            if seeds > 0 {
+                                borrow shown as &sr in {
+                                    borrow hidden as &hr in {
+                                        borrow files as &fr in {
+                                            write_selection(heap, fs, wd, buffer.bytes(sr), buffer.bytes(hr), buffer.bytes(fr));
+                                        }
+                                    }
+                                    line = selection_line(heap, line, seeds, len(buffer.bytes(sr)), 1, by);
+                                    line = buffer.append(heap, line, "[CHANGE_NARROWED]\t");
+                                    line = buffer.push_nat(heap, line, over);
+                                    line = buffer.push(heap, line, byte_of(9));
+                                    line = buffer.push_nat(heap, line, len(buffer.bytes(sr)));
+                                    line = buffer.push(heap, line, byte_of(9));
+                                }
+                                borrow dropped as &dr in {
+                                    if len(buffer.bytes(dr)) > 0 {
+                                        line = buffer.append(heap, line, buffer.bytes(dr));
+                                    } else {
+                                        line = buffer.push(heap, line, byte_of(45));
+                                    }
+                                }
+                                line = buffer.push(heap, line, byte_of(10));
+                                status = 0;
+                            }
+                            buffer.drop(heap, shown);
+                            buffer.drop(heap, hidden);
+                            buffer.drop(heap, files);
+                            buffer.drop(heap, dropped);
                         }
                         if status == 1 {
                             // how big, the limit, and what to do about it (docs/repo-patch.md, "Selection only"); a list's names are not the request's
@@ -322,9 +370,6 @@ fn select_bundle[&h, &x, &c, &z, &w, &q, &u, &l](heap: &!h Heap, exec: &x Exec("
     }
     buffer.drop(heap, all_path);
     buffer.drop(heap, edges_path);
-    buffer.drop(heap, src_path);
-    buffer.drop(heap, hidden_path);
-    buffer.drop(heap, files_path);
     return (status, line);
 }
 
