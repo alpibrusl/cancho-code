@@ -29,6 +29,9 @@
 #   project    a repository whose cancho.toml has a [[bin]] or a [[test]] (here with a `main` under src/): the gate is the project's own `cancho build`
 #              (`build-failed`) and `cancho test` (`tests-failed`), a project with no [[test]] is `no-tests`, the base probe of a bug runs the project's
 #              tests, and a cancho.toml with neither table changes nothing
+#   scope      the out-of-scope parts of a request name nothing (src/selection.cho `in_scope`, pure and through the driver); `bundle.files`
+#   select     --select-from: a retry's list chooses what is shown in full (`select-from-missing`, `select-from-too-large`, usage)
+#   unchanged  `empty-change` without --allow-unchanged; with it the verdict `unchanged`, exit 0, an empty patch
 #   static     the driver never runs git (no `git` word in its code outside comments)
 #
 #   tests that prove something, the shape of a change: see docs/repo-patch.md (`test-passes-on-base` for a bug, `test-not-exercising` for a feature,
@@ -92,8 +95,8 @@ M = [
  ("project-without-tests-accepted", "repochange.cho", "    if tables < 2 {\n        return change.error_line", "    if false {\n        return change.error_line"),
  ("project-probe-file-by-file", "repochange.cho", "                                if project {", "                                if false {"),
  ("names-from-the-preamble", "selection.cho", "            if bytes.equal(request[start..e], mark) {", "            if false {"),
- ("backticks-ignored", "selection.cho", '                    if mark(edges, t, arr, n, d, buffer.bytes(nr), "", false) > 0 {', "                    if false {"),
- ("plain-words-never-name", "selection.cho", '                    } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", true) > 0 {', "                    } else if true {"),
+ ("backticks-ignored", "selection.cho", '                        } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", false) > 0 {', "                        } else if false {"),
+ ("plain-words-never-name", "selection.cho", '                        } else if mark(edges, t, arr, n, d, buffer.bytes(nr), "", true) > 0 {', "                        } else if true {"),
  ("file-beside-a-name-is-a-seed", "selection.cho", "seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, false);", "seeds = mark(edges, t, arr, n, d, buffer.bytes(nr), touch, true);"),
  ("open-backtick-runs-on", "selection.cho", "        if c == 10 {\n            open = 0 - 1;\n        } else if c == 96 {", "        if c == 96 {"),
  ("script-output-from-the-start", "repochange.cho", "tail_of(heap, d, bytes.trim(buffer.bytes(sq)), 1200)", "head_of(heap, d, bytes.trim(buffer.bytes(sq)), 1200)"),
@@ -137,6 +140,25 @@ M = [
  ("set-edition-line-kept", "change.cho", "} else if is_set_edition(ln) == false {", "} else {"),
  ("edition-note-off", "change.cho", "if said < 0 || has < 0 || said == has {", "if true {"),
  ("edition-note-not-fed-back", "repochange.cho", "joined = buffer.append(heap, joined, buffer.bytes(nq));", "joined = buffer.append(heap, joined, \"\");"),
+ ("out-of-scope-ignored", "selection.cho", "if state == 0 && opens_out_of_scope(line) {", "if false {"),
+ ("out-of-scope-section-runs-on", "selection.cho", "if state == 2 && is_heading(line) {", "if false {"),
+ ("out-of-scope-paragraph-runs-on", "selection.cho", "blank && bare == false && is_item(line) == false", "false"),
+ ("out-of-scope-loose-list-cut", "selection.cho", "blank && bare == false && is_item(line) == false", "blank && bare == false"),
+ ("out-of-scope-in-a-fence", "selection.cho", "        if fence == false {\n            if state == 2", "        if true {\n            if state == 2"),
+ ("out-of-scope-closing-emphasis", "selection.cho", ' || bytes.starts_with(rest, "**") || bytes.starts_with(rest, "__") ||', " ||"),
+ ("out-of-scope-costs-count", "selection.cho", "spans = quoted(heap, buffer.bytes(scr));", "spans = quoted(heap, request);"),
+ ("out-of-scope-scripts-named", "repochange.cho", "fs_write(fs, buffer.bytes(rpr), buffer.bytes(scq));", "fs_write(fs, buffer.bytes(rpr), selection.proper(request));"),
+ ("list-ignored", "selection.cho", "if len(list) > 0 {\n                            seeds = mark_listed", "if false {\n                            seeds = mark_listed"),
+ ("list-names-ignored", "selection.cho", "if len(name) > 0 && len(line) == len(file) + 1 + len(name)", "if false && len(line) == len(file) + 1 + len(name)"),
+ ("list-file-not-whole", "selection.cho", '} else if chosen(list, path, "") {', "} else if false {"),
+ ("list-not-checked", "repochange.cho", "if len(bad) > 0 {", "if false {"),
+ ("list-too-large-said-as-bundle", "repochange.cho", "if len(list) > 0 {\n                buffer.drop(heap, m5);", "if false {\n                buffer.drop(heap, m5);"),
+ ("bundle-files-not-written", "repochange.cho", "fs_write(fs, buffer.bytes(fp), buffer.bytes(fr));", ""),
+ ("whole-files-not-written", "repochange.cho", "} else if made == 0 {\n                    let paths", "} else if false {\n                    let paths"),
+ ("unchanged-refused", "repochange.cho", "} else if unchanged_ok && mcode == 1 {", "} else if false {"),
+ ("unchanged-without-the-option", "repochange.cho", "} else if unchanged_ok && mcode == 1 {", "} else if mcode == 1 {"),
+ ("unchanged-said-done", "repochange.cho", '"[CHANGE_VERDICT]\\tunchanged\\n"', '"[CHANGE_VERDICT]\\tdone\\n"'),
+ ("unchanged-not-offered", "repochange.cho", "    if unchanged_ok {\n        b = buffer.append", "    if false {\n        b = buffer.append"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -191,7 +213,7 @@ expect() { [ "$2" = "$3" ] || { echo "FAIL: $1: wanted '$3', got '$2'" >&2; fail
 has() { case "$2" in *"$3"*) ;; *) echo "FAIL: $1: '$3' not in: $(printf '%s' "$2" | head -c 300)" >&2; fail=1 ;; esac; }
 hasnt() { case "$2" in *"$3"*) echo "FAIL: $1: '$3' should not be in: $(printf '%s' "$2" | head -c 300)" >&2; fail=1 ;; esac; }
 
-"$CANCHO" build "$root/tests/programs/change_gate.cho" "$SRC/change.cho" "$SRC/splice.cho" --std -o "$d/gate" >/dev/null 2>"$d/build.err" \
+"$CANCHO" build "$root/tests/programs/change_gate.cho" "$SRC/change.cho" "$SRC/splice.cho" "$SRC/selection.cho" --std -o "$d/gate" >/dev/null 2>"$d/build.err" \
     || { cat "$d/build.err" >&2; echo "pure gate did not build" >&2; exit 2; }
 "$CANCHO" build "$root/tests/programs/build.cho" "$SRC/build.cho" "$SRC/project.cho" "$SRC/plan.cho" "$SRC/driver.cho" \
     "$SRC/checker.cho" "$SRC/signature.cho" "$SRC/loop_check.cho" "$SRC/snapshot.cho" "$SRC/trail.cho" \
@@ -378,6 +400,79 @@ expect "violations: max-added-lines met exactly" "$(viol 'max-added-lines 41' 41
 expect "violations: only-items names what is outside the list, in src/ only" "$(viol 'only-items edit_distance,diff_stat')" "constraint-only-items the change touches items of the sources the request does not allow: edit_count, diff_lcs"
 expect "violations: only-items met" "$(viol 'only-items edit_count,edit_distance,diff_lcs,diff_stat')" ""
 expect "violations: several at once, in a fixed order" "$(printf 'keep-names src/d.cho\nmax-added-items 1\nmax-added-lines 3\nonly-items diff_stat\n' > "$d/c.txt"; "$G" violate "$d/c.txt" "$d/vi.rec" 41 | cut -f2 | tr '\n' ' ')" "constraint-keep-names constraint-max-added-items constraint-max-added-lines constraint-only-items "
+
+# the out-of-scope parts of a request name nothing (selection.in_scope; docs/repo-patch.md, "A selection", item 2): what is left of a request
+scope() { printf '%s' "$1" > "$d/scope.txt"; "$G" scope "$d/scope.txt"; }
+# the shape of cancho-forge's run7 requests (spike/r6/run7/tools-67, gateway-66): a paragraph and its list, a paragraph on one line, at the end
+expect "scope: run7, 'Out of scope, as later changes:' and its list" "$(scope 'Make `walk` read every name.
+
+The test to add: `test_list_paging`.
+
+Out of scope, as later changes:
+- A directory with more names than `most_names` allows.
+- Any change to `std.dirs.list` or to any other tool.
+')" 'Make `walk` read every name.
+
+The test to add: `test_list_paging`.'
+expect "scope: run7, 'Out of scope:' as one paragraph" "$(scope 'Refuse it in `rewrite_response`.
+
+Out of scope: keeping the framing header; any change to `pump_response`.')" 'Refuse it in `rewrite_response`.'
+# a mention of "Out of scope" inside a line opens nothing (run7 gateway-68's first line); a part in the middle ends with its paragraph
+expect "scope: a mention inside a line, and a part in the middle" "$(scope 'Fix `allow`. The rest of the issue is under Out of scope.
+
+Out of scope, for later changes:
+- `route_method`.
+
+The test to add: `test_allow`.')" 'Fix `allow`. The rest of the issue is under Out of scope.
+
+The test to add: `test_allow`.'
+expect "scope: bold, any case, a hyphen; not 'Out of scopes'" "$(scope 'Keep `a`.
+
+**Out of scope:** `b`
+
+OUT-OF-SCOPE. `c`
+
+Out of scopes: `d`
+
+__out of scope__ `e`')" 'Keep `a`.
+
+Out of scopes: `d`'
+expect "scope: a loose list stays in the part, the next paragraph does not" "$(scope 'Out of scope:
+
+- `b`
+
+  1. `c`
+
+Keep `a`.')" 'Keep `a`.'
+expect "scope: a heading part runs to the next heading, over blank lines and lines in a fence" "$(scope 'Keep `a`.
+## Out of scope
+
+`b`
+
+```
+# not a heading
+```
+`c`
+## The test
+Keep `d`.')" 'Keep `a`.
+## The test
+Keep `d`.'
+expect "scope: inside a fence nothing opens" "$(scope '```
+Out of scope: `a`
+```')" '```
+Out of scope: `a`
+```'
+expect "scope: a request with no such part is all of it" "$(scope 'Make `double` exact.
+Nothing is out of scope.')" 'Make `double` exact.
+Nothing is out of scope.'
+# a --select-from list against a bundle (selection.list_problem)
+printf '=== FILE src/a.cho\nedition 7;\n=== FILE tests/a_test.cho\nedition 7;\n' > "$d/lc-bundle"
+lc() { printf "$1" > "$d/lc-list"; "$G" listcheck "$d/lc-list" "$d/lc-bundle"; }
+expect "list: a path and a path with a name" "$(lc 'src/a.cho\n\ntests/a_test.cho\nsrc/a.cho\tdouble\n')" ok
+expect "list: a path the bundle does not have" "$(lc 'src/a.cho\nsrc/b.cho\n')" "src/b.cho"
+expect "list: a part of a path is not a path" "$(lc 'src/a\n')" "src/a"
+expect "list: a name that is not one" "$(lc 'src/a.cho\tdo uble\n')" "$(printf 'src/a.cho\tdo uble')"
+expect "list: a header line is not a path" "$(lc '=== FILE src/a.cho\n')" "=== FILE src/a.cho"
 
 # ---- the driver ---------------------------------------------------------------------------------------------------------------------------
 R="$root/tests/repochange"
@@ -1314,6 +1409,130 @@ printf 'See `double of the number.\nMake `half` exact.\n' > "$d/change-ticks-ope
 rp=$(bigrepo); rc=$(newrc); w="$d/w-ticks-open"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
 out=$(req="$d/change-ticks-open.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500)
 has "an open backtick ends with its line: the span of the next line is whole" "$(cat "$rc/bundle.1")" "return x / 2;"
+
+# ---- the out-of-scope parts of a request name nothing (src/selection.cho, `in_scope`; cancho-forge docs/request-writer.md section 28) -------------
+# the shape of run7's tools-67: the request names `double`; its out-of-scope list names `half` and a file. Only `double` is a seed
+printf 'Make `double` add the number to itself instead of multiplying.\n\nOut of scope, as later changes:\n- Any change to `half`.\n- Anything in `src/other.cho`.\n' > "$d/change-oos.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-oos"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(req="$d/change-oos.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500); expect "out of scope: verdict" "$(verdict "$out")" done
+has "out of scope: one seed" "$out" "[CHANGE_SELECTION]	1	"
+b=$(cat "$rc/bundle.1")
+has "out of scope: the name in scope is shown in full" "$b" "    return x * 2;"
+hasnt "out of scope: a name only out of scope is not" "$b" "return x / 2;"
+has "out of scope: the model is still given the whole request" "$(cat "$rc/task.1")" 'Any change to `half`.'
+# what the selection showed in full: a declaration of a file whose other functions are hidden, a test file whole
+expect "bundle.files: what is shown in full" "$(cat "$w/bundle.files")" "$(printf 'src/mathx.cho\tdouble\nsrc/shapes.cho\tarea\ntests/mathx_test.cho\ntests/shapes_test.cho')"
+# a name written in scope and out of scope is still a seed
+printf 'Make `double` and `half` exact.\n\nOut of scope: `half` for negative numbers.\n' > "$d/change-oos-both.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-oos-both"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(req="$d/change-oos-both.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500); expect "out of scope and in scope: verdict" "$(verdict "$out")" done
+has "out of scope and in scope: shown" "$(cat "$rc/bundle.1")" "return x / 2;"
+# a request that is all out of scope names nothing
+printf '## Out of scope\n\n`double` and `half`.\n' > "$d/change-oos-all.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-oos-all"
+out=$(req="$d/change-oos-all.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 3500); expect "all out of scope: exit 2" "$?" 2
+has "all out of scope: selection-empty" "$out" "[CHANGE_ERROR]	selection-empty	-	"
+# what each name costs (bundle-too-large) leaves out a name only out of scope
+printf 'Make `double` exact.\n\nOut of scope: `half`.\n' > "$d/change-oos-cost.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-oos-cost"
+out=$(req="$d/change-oos-cost.txt"; run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-only yes); expect "out of scope, costs: exit 2" "$?" 2
+has "out of scope, costs: the name in scope" "$out" '`double` '
+hasnt "out of scope, costs: not the one out of scope" "$out" '`half` '
+# a script test named only out of scope is not shown
+printf 'The program exits 1.\n\nOut of scope: tests/scripts/long.sh stays as it is.\n' > "$d/change-oos-script.txt"
+rp=$(scriptproject); rc=$(newrc); w="$d/w-oos-script"; printf '%s\n%s\n' "$MAIN" "$EXITS" > "$rc/reply.1"
+out=$(req="$d/change-oos-script.txt"; run "$rp" "$rc" "$w" bug --attempts 1 --script-tests "$d/scripts.txt")
+hasnt "out of scope: a script named only out of scope is not shown" "$(cat "$rc/bundle.1")" "a-line-only-long-has"
+
+# ---- a retry's selection: --select-from (docs/repo-patch.md, "A retry's selection"; cancho-forge docs/review-retry.md section 9.2) ---------------
+# a repository shown whole lists every file in bundle.files
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-whole-files"
+out=$(run "$rp" "$rc" "$w" refactor --select-only yes); expect "bundle.files, whole: exit 0" "$?" 0
+expect "bundle.files, whole: every file" "$(cat "$w/bundle.files")" "$(printf 'src/mathx.cho\nsrc/other.cho\nsrc/shapes.cho\ntests/mathx_test.cho\ntests/other_test.cho\ntests/shapes_test.cho')"
+# the first build's bundle.files given back: the same selection, whatever the retry's request names (here `half`, which is not shown)
+rp=$(bigrepo); rc=$(newrc); w1="$d/w-sf-first"
+out=$(req="$d/change-double.txt"; run "$rp" "$rc" "$w1" refactor --max-bundle 3500 --select-only yes); expect "select from: the first selection: exit 0" "$?" 0
+printf 'The review says `half` rounds down.\n' > "$d/change-review.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-again"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(req="$d/change-review.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500 --select-from "$w1/bundle.files"); expect "select from: verdict" "$(verdict "$out")" done
+has "select from: said, by the list" "$out" "[CHANGE_SELECTION]	2	$(wc -c < "$w/bundle.src" | tr -d ' ')	0	list"
+cmp -s "$w1/bundle.src" "$w/bundle.src" || { echo "FAIL: select from: the first build's list does not give its selection again" >&2; fail=1; }
+hasnt "select from: the request names nothing" "$(cat "$rc/bundle.1")" "return x / 2;"
+# a file listed whole is shown whole (with its tests), a declaration listed alone is shown alone
+printf 'src/shapes.cho\nsrc/mathx.cho\tdouble\ntests/other_test.cho\n' > "$d/sf-list.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-file"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500 --select-from "$d/sf-list.txt"); expect "select from a file: verdict" "$(verdict "$out")" done
+b=$(cat "$rc/bundle.1")
+has "select from a file: the listed file is whole" "$b" "    let four = 4;"
+has "select from a file: its tests are shown" "$b" "test.assert(shapes.area(3) == 18);"
+has "select from a file: the listed declaration is shown" "$b" "    return x * 2;"
+hasnt "select from a file: another function is not" "$b" "return x / 2;"
+hasnt "select from a file: nor a file it does not list" "$b" "let b = a * 3;"
+has "select from a file: a listed test file is whole" "$b" "other.noise_0(1)"
+# a change to what the list does not show is still item-not-shown, and the next attempt shows it
+printf 'src/mathx.cho\tdouble\n' > "$d/sf-one.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-blind"
+printf '=== FILE src/mathx.cho\npub fn half(x: int) -> [] int { return x / 2 + 0; }\n' > "$rc/reply.1"; cp "$rc/reply.1" "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --max-bundle 3500 --select-from "$d/sf-one.txt")
+expect "select from, blind: refused, then passed" "$(attempts "$out")" "1:refused:item-not-shown 2:passed"
+hasnt "select from, blind: no near step (what calls the listed function)" "$(cat "$rc/bundle.1")" "return mathx.double(side * side);"
+has "select from, blind: the second bundle shows it" "$(cat "$rc/bundle.2")" "return x / 2;"
+# a path that is not a file of the bundle: select-from-missing, before the agent runs, whole or not
+printf 'src/mathx.cho\nsrc/gone.cho\n' > "$d/sf-missing.txt"
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-missing"
+out=$(run "$rp" "$rc" "$w" refactor --max-bundle 3500 --select-from "$d/sf-missing.txt"); expect "select from, missing: exit 2" "$?" 2
+has "select from, missing: the tag and the path" "$out" "[CHANGE_ERROR]	select-from-missing	-	"
+has "select from, missing: the path" "$out" "src/gone.cho"
+expect "select from, missing: the agent was not run" "$(wc -l < "$rc/log" | tr -d ' ')" 0
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-missing-whole"
+out=$(run "$rp" "$rc" "$w" refactor --select-from "$d/sf-missing.txt"); expect "select from, missing, whole: exit 2" "$?" 2
+has "select from, missing, whole: the tag" "$out" "[CHANGE_ERROR]	select-from-missing	-	"
+# a repository that fits is still shown whole
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-fits"; printf '%s\n' "$DOUBLE" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1 --select-from "$d/sf-one.txt"); expect "select from, fits: verdict" "$(verdict "$out")" done
+has "select from, fits: shown whole" "$(cat "$rc/bundle.1")" "let b = a * 3;"
+hasnt "select from, fits: no selection" "$out" "[CHANGE_SELECTION]"
+# still over the limit: select-from-too-large, not bundle-too-large
+rp=$(bigrepo); rc=$(newrc); w="$d/w-sf-big"
+out=$(run "$rp" "$rc" "$w" refactor --max-bundle 600 --select-from "$d/sf-one.txt"); expect "select from, too big: exit 2" "$?" 2
+has "select from, too big: the tag" "$out" "[CHANGE_ERROR]	select-from-too-large	-	"
+has "select from, too big: how big and the limit" "$out" " bytes; the limit is 600): list less"
+expect "select from, too big: the agent was not run" "$(wc -l < "$rc/log" | tr -d ' ')" 0
+# usage: a relative path, a file that names no path
+rp=$(bigrepo); rc=$(newrc); out=$(run "$rp" "$rc" "$d/w-sf-rel" refactor --select-from sf-one.txt); expect "usage --select-from relative: exit 2" "$?" 2
+printf '\n\n' > "$d/sf-empty.txt"
+rp=$(bigrepo); rc=$(newrc); out=$(run "$rp" "$rc" "$d/w-sf-empty" refactor --select-from "$d/sf-empty.txt"); expect "usage --select-from empty: exit 2" "$?" 2
+has "usage --select-from empty: said" "$out" "--select-from cannot be read, is over 64 KiB or names no path"
+
+# ---- leave it: --allow-unchanged (docs/repo-patch.md, "Leave it"; cancho-forge docs/review-retry.md section 9.1) --------------------------------
+SAME='=== FILE src/mathx.cho
+pub fn half(x: int) -> [] int {
+    return x / 2;
+}'
+# without the option a reply that changes nothing is empty-change, and the retry is told
+rp=$(newrepo); rc=$(newrc); w="$d/w-unch-off"; printf '%s\n' "$SAME" > "$rc/reply.1"; printf '%s\n' "$QUARTER" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2); expect "empty change: the retry passes" "$(verdict "$out")" done
+has "empty change: the tag" "$out" "[CHANGE_ERROR]	empty-change	-	the tree is the same as the repository: the change does nothing"
+has "empty change: the retry is told" "$(cat "$rc/feedback.2")" "empty-change"
+hasnt "empty change: the task does not offer to leave it" "$(cat "$rc/task.1")" "leave the code as it is"
+# with it: accepted as unchanged, exit 0, an empty patch
+rp=$(newrepo); rc=$(newrc); w="$d/w-unch"; printf '%s\n' "$SAME" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --allow-unchanged yes); r=$?
+expect "unchanged: exit 0" "$r" 0
+expect "unchanged: the verdict" "$(verdict "$out")" unchanged
+expect "unchanged: one attempt" "$(attempts "$out")" "1:passed"
+has "unchanged: the patch is named" "$out" "[CHANGE_PATCH]	$w/change.patch"
+[ -f "$w/change.patch" ] && [ ! -s "$w/change.patch" ] || { echo "FAIL: unchanged: change.patch is not an empty file" >&2; fail=1; }
+hasnt "unchanged: no empty-change" "$out" "empty-change"
+has "unchanged: the task says how to leave it" "$(cat "$rc/task.1")" "leave the code as it is"
+# a change is still done; a feature must still add a test
+rp=$(newrepo); rc=$(newrc); w="$d/w-unch-done"; printf '%s\n' "$QUARTER" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" feature --allow-unchanged yes); expect "unchanged, a change: done" "$(verdict "$out")" done
+rp=$(newrepo); rc=$(newrc); w="$d/w-unch-feature"; printf '%s\n' "$SAME" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" feature --attempts 1 --allow-unchanged yes); expect "unchanged, a feature: no-test-added first" "$(attempts "$out")" "1:refused:no-test-added"
+expect "unchanged, a feature: stuck" "$(verdict "$out")" stuck
+rp=$(newrepo); rc=$(newrc); out=$(run "$rp" "$rc" "$d/w-unch-bad" refactor --allow-unchanged no); expect "usage --allow-unchanged no: exit 2" "$?" 2
+has "usage --allow-unchanged no: said" "$out" "--allow-unchanged takes yes"
 
 # static: the driver never runs git
 code=$(grep -v '^[[:space:]]*//' "$SRC/repochange.cho" "$SRC/selection.cho" "$SRC/textedges.cho" "$SRC/change.cho" | grep -E 'git (push|commit|add|checkout|clone|apply|fetch)|"git |/git ' | head -3)

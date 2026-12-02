@@ -20,10 +20,13 @@ edition 7;
 //   globarea LINE SRCS           `change.glob_outside` of one constraints line: 0, or 1 when its keep-names path is about nothing of SRCS
 //   constraint FILE              `change.constraint_problem` on a constraints file: `ok`, or `LINE<TAB>why`
 //   violate CFILE RECORDS LINES  `change.violations` of a constraints file against delta lines and LINES lines added to src/: the [CHANGE_ERROR] lines
+//   scope REQUEST                `selection.in_scope`: the lines of REQUEST outside its out-of-scope parts, the ones whose names select
+//   listcheck LIST BUNDLE        `selection.list_problem`: `ok`, or the first line of a `--select-from` LIST that is not a file of BUNDLE
 //
 // Exit 0, or 1 when the function reports an error; 2: usage or a file that cannot be read.
 
 import change;
+import selection;
 import splice;
 import std.buffer;
 import std.bytes;
@@ -233,6 +236,22 @@ fn main(world: World) -> [] int {
                                             buffer.write(i, lr);
                                         }
                                         buffer.drop(hh, line);
+                                    }
+                                    status = 0;
+                                } else if n == 3 && bytes.equal(mode, "scope") {
+                                    let kept = selection.in_scope(hh, t1[0..n1]);
+                                    borrow kept as &kr in {
+                                        buffer.write(i, kr);
+                                    }
+                                    buffer.drop(hh, kept);
+                                    status = 0;
+                                } else if n == 4 && bytes.equal(mode, "listcheck") {
+                                    let bad = selection.list_problem(t1[0..n1], t2[0..n2]);
+                                    if len(bad) == 0 {
+                                        io.write_all(i, "ok\n");
+                                    } else {
+                                        io.write_all(i, bad);
+                                        io.write_all(i, "\n");
                                     }
                                     status = 0;
                                 } else if n == 5 && bytes.equal(mode, "violate") {
