@@ -1689,16 +1689,31 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                                 buffer.drop(heap, feedback);
                                 feedback = head_of(heap, buffer.empty(heap, 1400), buffer.bytes(rq2), 1400);
                                 if selected && bytes.find(buffer.bytes(rq2), "\titem-not-shown\t") >= 0 {
-                                    // the next attempt is shown what this one tried to change blind (when that still fits; else the selection stays as it was)
+                                    // the next attempt is shown what this one tried to change blind, each alone (when that still fits; else the selection stays as it was)
+                                    var before = buffer.empty(heap, 64);
+                                    borrow names as &nmr1 in {
+                                        before = buffer.append(heap, before, buffer.bytes(nmr1));
+                                    }
                                     names = selection.widen(heap, names, buffer.bytes(rq2));
+                                    var widened = false;
                                     borrow names as &nmr2 in {
                                         let (scode, sline) = select_bundle(heap, exec, clock, fs, wd, selection.proper(request), buffer.bytes(nmr2), most, by, list);
                                         if scode == 0 {
+                                            widened = true;
                                             borrow sline as &slr in {
                                                 say(heap, io, fs, buffer.bytes(lg), buffer.bytes(slr));
                                             }
                                         }
                                         buffer.drop(heap, sline);
+                                    }
+                                    if widened {
+                                        buffer.drop(heap, before);
+                                    } else {
+                                        // it does not fit: the selection stays, a later attempt widens from what was shown, and the model is told
+                                        buffer.drop(heap, names);
+                                        names = before;
+                                        say(heap, io, fs, buffer.bytes(lg), "[CHANGE_SELECTION]\tkept\n");
+                                        feedback = buffer.append(heap, feedback, "\nThose functions are still not shown: with them the code is over the limit. Send only the items you change, and none whose body says `// body not shown`.\n");
                                     }
                                 }
                             }

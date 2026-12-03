@@ -392,8 +392,38 @@ fn mark[&e, &t, &d, &q, &u](edges: &e [byte], t: &t [int], arr: int, n: int, d: 
     }
     if seeds > 0 {
         mark_near(edges, t, d, n);
+        mark_alone(edges, t, d, n, touch);
     }
     return seeds;
+}
+
+// Is `file:name` one of the entries of `touch` (`widen`): one declaration to show in full, with no near step?
+fn shown_alone[&u, &f, &n](touch: &u [byte], file: &f [byte], name: &n [byte]) -> [] bool {
+    var i = 0;
+    while i < len(touch) {
+        var e = i;
+        while e < len(touch) && int_of(touch[e]) != 44 {
+            e = e + 1;
+        }
+        let entry = touch[i..e];
+        if len(entry) == len(file) + 1 + len(name) && bytes.starts_with(entry, file) && int_of(entry[len(file)]) == 58 && bytes.ends_with(entry, name) {
+            return true;
+        }
+        i = e + 1;
+    }
+    return false;
+}
+
+// Mark as shown in full the declarations `touch` names with their file (`shown_alone`) and that are neither seeds nor near: nothing is near them.
+fn mark_alone[&e, &t, &d, &u](edges: &e [byte], t: &t [int], d: &!d [int], n: int, touch: &u [byte]) -> [] int {
+    var i = 0;
+    while i < n {
+        if d[2 * i + 1] == 0 && shown_alone(touch, text_of(edges, t, d[2 * i], "file"), text_of(edges, t, d[2 * i], "name")) {
+            d[2 * i + 1] = 2;
+        }
+        i = i + 1;
+    }
+    return 0;
 }
 
 // Mark what is near a seed of `d`: one step each way, what it refers to and what refers to it.
@@ -451,6 +481,7 @@ fn mark_listed[&e, &t, &d, &l, &u](edges: &e [byte], t: &t [int], arr: int, n: i
         node = json.skip(t, node);
         i = i + 1;
     }
+    mark_alone(edges, t, d, n, touch);
     return seeds;
 }
 
@@ -802,7 +833,7 @@ fn spans_name[&s, &n, &m](spans: &s [byte], name: &n [byte], home: &m [byte]) ->
 
 // The size of the level-1 selection of the seeds of `keep`, without the declaration `out` of it and those of its name that the request named (`out` is -1:
 // all of them). `d` is left marked so.
-fn kept_size[&h, &e, &t, &d, &k, &b](heap: &!h Heap, edges: &e [byte], t: &t [int], d: &!d [int], keep: &k [int], n: int, bundle: &b [byte], out: int) -> [heap] int {
+fn kept_size[&h, &e, &t, &d, &k, &b, &u](heap: &!h Heap, edges: &e [byte], t: &t [int], d: &!d [int], keep: &k [int], n: int, bundle: &b [byte], out: int, touch: &u [byte]) -> [heap] int {
     var i = 0;
     while i < n {
         d[2 * i + 1] = 0;
@@ -815,6 +846,7 @@ fn kept_size[&h, &e, &t, &d, &k, &b](heap: &!h Heap, edges: &e [byte], t: &t [in
         i = i + 1;
     }
     mark_near(edges, t, d, n);
+    mark_alone(edges, t, d, n, touch);
     let (shown, hidden, files) = sections(heap, edges, t, d, n, bundle, 1, "");
     var size = 0;
     borrow shown as &sr in {
@@ -901,14 +933,14 @@ pub fn narrower[&h, &e, &b, &q, &u](heap: &!h Heap, edges: &e [byte], bundle: &b
                         }
                     }
                     if named > 0 {
-                        var size = kept_size(heap, edges, t, d, keep, n, bundle, 0 - 1);
+                        var size = kept_size(heap, edges, t, d, keep, n, bundle, 0 - 1, touch);
                         while size > most && named > 0 {
                             var best = 0 - 1;
                             var best_size = 0;
                             var i = 0;
                             while i < n {
                                 if keep[i] == 2 && name_before(edges, t, d, keep, i) == false {
-                                    let z = kept_size(heap, edges, t, d, keep, n, bundle, i);
+                                    let z = kept_size(heap, edges, t, d, keep, n, bundle, i, touch);
                                     if best < 0 || z < best_size || z == best_size && before(text_of(edges, t, d[2 * i], "name"), text_of(edges, t, d[2 * best], "name")) {
                                         best = i;
                                         best_size = z;
@@ -936,7 +968,7 @@ pub fn narrower[&h, &e, &b, &q, &u](heap: &!h Heap, edges: &e [byte], bundle: &b
                         }
                         if size <= most {
                             // marks `d` for what is kept
-                            kept_size(heap, edges, t, d, keep, n, bundle, 0 - 1);
+                            kept_size(heap, edges, t, d, keep, n, bundle, 0 - 1, touch);
                             var i = 0;
                             while i < n {
                                 if keep[i] > 0 {
@@ -964,7 +996,9 @@ pub fn narrower[&h, &e, &b, &q, &u](heap: &!h Heap, edges: &e [byte], bundle: &b
     return (shown, hidden, files, seeds, dropped);
 }
 
-// The names of the `item-not-shown` lines of a report (`[CHANGE_ERROR]<TAB>item-not-shown<TAB>path<TAB>NAME: ...`), added to `touch` with commas.
+// The declarations of the `item-not-shown` lines of a report (`[CHANGE_ERROR]<TAB>item-not-shown<TAB>path<TAB>NAME: ...`), added to `touch` as `path:NAME`
+// with commas: that declaration of that file is shown in full, and nothing near it (`shown_alone`). By name alone it was every declaration of the name
+// and what is near each, and the wider selection did not fit (cancho-forge docs/request-writer.md section 47).
 pub fn widen[&h, &r](heap: &!h Heap, touch: buffer.Buffer, rep: &r [byte]) -> [heap] buffer.Buffer {
     var out = touch;
     var p = 0;
@@ -979,6 +1013,7 @@ pub fn widen[&h, &r](heap: &!h Heap, touch: buffer.Buffer, rep: &r [byte]) -> [h
             while a < len(line) && int_of(line[a]) != 9 {
                 a = a + 1;
             }
+            let path = line[30..a];
             a = a + 1;
             var z = a;
             while z < len(line) && ident_byte(int_of(line[z])) {
@@ -986,6 +1021,8 @@ pub fn widen[&h, &r](heap: &!h Heap, touch: buffer.Buffer, rep: &r [byte]) -> [h
             }
             if z > a {
                 out = buffer.push(heap, out, byte_of(44));
+                out = buffer.append(heap, out, path);
+                out = buffer.push(heap, out, byte_of(58));
                 out = buffer.append(heap, out, line[a..z]);
             }
         }

@@ -211,7 +211,15 @@ M = [
  ("narrow-drops-the-lightest", "selection.cho", "best < 0 || z < best_size ||", "best < 0 || z > best_size ||"),
  ("narrow-tie-in-order", "selection.cho", " || z == best_size && before(text_of(edges, t, d[2 * i], \"name\"), text_of(edges, t, d[2 * best], \"name\")) {", " {"),
  ("narrow-touch-dropped", "selection.cho", "if listed(touch, name) {\n                                keep[i] = 1;", "if listed(touch, name) {\n                                keep[i] = 2;"),
- ("narrow-no-neighbours", "selection.cho", "    mark_near(edges, t, d, n);\n    let (shown, hidden, files) = sections(", "    let (shown, hidden, files) = sections("),
+ ("narrow-no-neighbours", "selection.cho", "    mark_near(edges, t, d, n);\n    mark_alone(edges, t, d, n, touch);\n    let (shown", "    mark_alone(edges, t, d, n, touch);\n    let (shown"),
+ ("widen-by-name", "selection.cho", "                out = buffer.append(heap, out, path);\n                out = buffer.push(heap, out, byte_of(58));\n", ""),
+ ("widen-alone-not-shown", "selection.cho", "        mark_near(edges, t, d, n);\n        mark_alone(edges, t, d, n, touch);\n", "        mark_near(edges, t, d, n);\n"),
+ ("widen-alone-any-file", "selection.cho", "bytes.starts_with(entry, file) && int_of(entry[len(file)]) == 58", "int_of(entry[len(file)]) == 58"),
+ ("widen-alone-not-narrowed", "selection.cho", "    mark_alone(edges, t, d, n, touch);\n    let (shown, hidden, files) = sections(", "    let (shown, hidden, files) = sections("),
+ ("widen-alone-not-with-a-list", "selection.cho", "    mark_alone(edges, t, d, n, touch);\n    return seeds;", "    return seeds;"),
+ ("widen-not-taken-back", "repochange.cho", "buffer.drop(heap, names);\n                                        names = before;", "buffer.drop(heap, before);"),
+ ("widen-kept-not-said", "repochange.cho", 'say(heap, io, fs, buffer.bytes(lg), "[CHANGE_SELECTION]\\tkept\\n");', ""),
+ ("widen-kept-not-told", "repochange.cho", 'feedback = buffer.append(heap, feedback, "\\nThose functions are still not shown', 'feedback = buffer.append(heap, feedback, "\\nNext'),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -1755,6 +1763,45 @@ if "$CANCHO" ids --std --edges "$R/repo/src/mathx.cho" >/dev/null 2>&1; then
     expect "narrow blind: refused, then passed" "$(attempts "$out")" "1:refused:item-not-shown 2:passed"
     expect "narrow blind: narrowed both times" "$(printf '%s\n' "$out" | grep -c '^\[CHANGE_NARROWED\]' | tr -d ' ')" 2
     has "narrow blind: the second bundle shows it" "$(cat "$rc/bundle.2")" "let four = 4;"
+fi
+
+# ---- a retry after item-not-shown is shown that function alone (src/selection.cho, `widen`, `shown_alone`; cancho-forge docs/request-writer.md section 47) ----
+# `twins` is bigrepo and src/shaped.cho: another `perimeter`, which calls `edge`; and `bulk`, too big to be added to a selection
+twins() {
+    r=$(bigrepo)
+    { printf 'edition 7;\n\nmodule shaped;\n\nfn edge(side: int) -> [] int {\n    let one_edge = side + 0;\n    return one_edge;\n}\n\npub fn perimeter(side: int) -> [] int {\n    let twin = 4;\n    return edge(side) * twin;\n}\n\npub fn bulk(x: int) -> [] int {\n    var acc = x;\n'
+      n=0; while [ $n -lt 120 ]; do printf '    acc = acc + %s;\n' "$n"; n=$((n + 1)); done; printf '    return acc;\n}\n'; } > "$r/src/shaped.cho"
+    echo "$r"
+}
+if "$CANCHO" ids --std --edges "$R/repo/src/mathx.cho" >/dev/null 2>&1; then
+    req="$d/change-double.txt"
+    rp=$(twins); rc=$(newrc); w="$d/w-alone-size"
+    out=$(run "$rp" "$rc" "$w" refactor --max-bundle 4500 --select-only yes)
+    first=$(printf '%s\n' "$out" | grep '^\[CHANGE_SELECTION\]' | cut -f3)
+    has "alone: the fixture is selected at level 0" "$out" "[CHANGE_SELECTION]	1	$first	0	compiler"
+    # the function of that file, not the one of the same name in another; and nothing near it
+    rp=$(twins); rc=$(newrc); w="$d/w-alone"
+    printf '=== FILE src/shaped.cho\npub fn perimeter(side: int) -> [] int { let twin = 4; return twin * edge(side); }\n' > "$rc/reply.1"; cp "$rc/reply.1" "$rc/reply.2"
+    out=$(run "$rp" "$rc" "$w" refactor --max-bundle 4500)
+    expect "alone: refused, then passed" "$(attempts "$out")" "1:refused:item-not-shown 2:passed"
+    b=$(cat "$rc/bundle.2")
+    has "alone: the function is shown" "$b" "let twin = 4;"
+    hasnt "alone: not the one of the same name in another file" "$b" "let four = 4;"
+    hasnt "alone: nothing near it" "$b" "let one_edge = side + 0;"
+    has "alone: it is in bundle.files" "$(cat "$w/bundle.files")" "src/shaped.cho	perimeter"
+    hasnt "alone: a selection that was widened is not said kept" "$out" "[CHANGE_SELECTION]	kept"
+    # what does not fit is not shown, and the model is told; the next attempt widens from what was shown
+    rp=$(twins); rc=$(newrc); w="$d/w-alone-kept"
+    { printf '=== FILE src/shaped.cho\npub fn bulk(x: int) -> [] int { return x; }\n'; } > "$rc/reply.1"
+    printf '=== FILE src/shaped.cho\npub fn perimeter(side: int) -> [] int { let twin = 4; return twin * edge(side); }\n' > "$rc/reply.2"; cp "$rc/reply.2" "$rc/reply.3"
+    out=$(run "$rp" "$rc" "$w" refactor --max-bundle "$((first + 150))")
+    expect "alone, too big: refused twice, then passed" "$(attempts "$out")" "1:refused:item-not-shown 2:refused:item-not-shown 3:passed"
+    has "alone, too big: said" "$out" "[CHANGE_SELECTION]	kept"
+    has "alone, too big: the model is told" "$(cat "$rc/feedback.2")" "Those functions are still not shown"
+    hasnt "alone, too big: it is not shown" "$(cat "$rc/bundle.2")" "acc = acc + 7;"
+    hasnt "alone, fits: the model is not told so" "$(cat "$rc/feedback.3")" "Those functions are still not shown"
+    has "alone, after one that did not fit: the next is shown" "$(cat "$rc/bundle.3")" "let twin = 4;"
+    req=$keep_req
 fi
 
 # ---- the out-of-scope parts of a request name nothing (src/selection.cho, `in_scope`; cancho-forge docs/request-writer.md section 28) -------------
