@@ -113,7 +113,7 @@ Each attempt starts from a fresh copy of the base (`WORKDIR/tree`), so a retry n
 3. the sections are applied to the tree (`splice`/`remove_items`; errors as above);
 4. **`cancho fmt` runs on every file written** (the compiler's own formatter, nothing hand-rolled). A file `fmt` cannot read is `fmt-failed`, with its words;
 5. **the gate**, cheap checks first:
-   * **2000-line guard**: a written file that is over 2000 lines and longer than it was is `file-too-long` (a file that was already over and did not grow is not blamed);
+   * **2000-line guard**: a written file that the change takes over 2000 lines is `file-too-long`; so is one that was already over 2000 and grew by more than 50 lines (a file that was already over may take a small change: until cancho-forge's R-19, any added line was refused, and where the change may write no new source file every bug in such a file was unfixable: two of twelve issues there, `tools/archive/archive.cho` at 2,449 lines, thirteen of sixteen attempts refused for adding 1 to 26 lines). The refusal says how many lines the file has and had, and what can be done: a smaller change, or another file the change may write. It no longer says "split it". The bound of 50 is a choice, not a measurement: twice the largest growth seen. A file over the limit can still grow without end, 50 lines a change; that is left to the repository's owner;
    * **a test is required**: see below, `no-test-added`; for a feature the tests must call the new code (`test-not-exercising`); a test the change writes must be one the repository runs (`test-not-run`);
    * **the constraints**, when `--constraints` was given: see below, `constraint-*`;
    * the repo's own `cancho fmt --check src tests` (`fmt-check-failed`);

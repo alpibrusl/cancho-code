@@ -89,6 +89,18 @@ fn count_lines[&t](t: &t [byte]) -> [] int {
     return n;
 }
 
+// The 2000-line guard: a file that had `was` lines and has `now`. Refused when the change takes it over 2000 lines, or when it was
+// already over and grew by more than 50.
+fn long_file(was: int, now: int) -> [] bool {
+    if now <= 2000 || now <= was {
+        return false;
+    }
+    if was <= 2000 {
+        return true;
+    }
+    return now - was > 50;
+}
+
 // A file's bytes (at most 1 MiB), or false when it is not there or too big.
 fn slurp[&h, &f, &p](heap: &!h Heap, fs: &f Fs(""), path: &p [byte]) -> [heap, fs_read("")] (buffer.Buffer, bool) {
     let store = box_slice(heap, 1048577, byte_of(0));
@@ -945,12 +957,22 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
                 let (bt, bok) = slurp(heap, fs, buffer.bytes(wr));
                 borrow nt as &ntr in {
                     borrow bt as &btr in {
-                        // the 2000-line guard: a file that is over it and grew
+                        // the 2000-line guard: a file that the change takes over it, or one that was already over it and grew by more than 50 lines.
+                        // A file already over may still take a small fix: refusing every added line left its bugs unfixable where the change
+                        // may not write a new source file (cancho-forge docs/request-writer.md, section 49).
                         let nl = count_lines(buffer.bytes(ntr));
-                        if nl > 2000 && nl > count_lines(buffer.bytes(btr)) {
+                        let bl = count_lines(buffer.bytes(btr));
+                        if long_file(bl, nl) {
                             var d = buffer.append(heap, buffer.empty(heap, 64), "the file has ");
                             d = buffer.push_nat(heap, d, nl);
-                            d = buffer.append(heap, d, " lines; a file stays under 2000: split it");
+                            if bl > 2000 {
+                                d = buffer.append(heap, d, " lines and had ");
+                                d = buffer.push_nat(heap, d, bl);
+                                d = buffer.append(heap, d, "; a file over 2000 lines may grow by at most 50 in one change");
+                            } else {
+                                d = buffer.append(heap, d, " lines; a file stays under 2000");
+                            }
+                            d = buffer.append(heap, d, ": make the change smaller, or put the code in another file this change may write");
                             borrow d as &dr in {
                                 rep = change.error_line(heap, rep, "file-too-long", path, buffer.bytes(dr));
                             }

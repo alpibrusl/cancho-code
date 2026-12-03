@@ -220,6 +220,12 @@ M = [
  ("widen-not-taken-back", "repochange.cho", "buffer.drop(heap, names);\n                                        names = before;", "buffer.drop(heap, before);"),
  ("widen-kept-not-said", "repochange.cho", 'say(heap, io, fs, buffer.bytes(lg), "[CHANGE_SELECTION]\\tkept\\n");', ""),
  ("widen-kept-not-told", "repochange.cho", 'feedback = buffer.append(heap, feedback, "\\nThose functions are still not shown', 'feedback = buffer.append(heap, feedback, "\\nNext'),
+ ("long-any-growth", "repochange.cho", "    return now - was > 50;", "    return true;"),
+ ("long-bound-off-by-one", "repochange.cho", "    return now - was > 50;", "    return now - was > 49;"),
+ ("long-over-grows-freely", "repochange.cho", "    return now - was > 50;", "    return false;"),
+ ("long-crossing-allowed", "repochange.cho", "    if was <= 2000 {\n        return true;\n    }", "    if was <= 2000 {\n        return now - was > 50;\n    }"),
+ ("long-limit-moved", "repochange.cho", "    if now <= 2000 || now <= was {", "    if now <= 1999 || now <= was {"),
+ ("long-had-not-said", "repochange.cho", "                            if bl > 2000 {", "                            if false {"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -1075,6 +1081,24 @@ fn a() -> [] int { return 1; }"
 rp=$(newrepo); rc=$(newrc); w="$d/w-long"
 { echo '=== FILE src/big.cho'; echo 'edition 7;'; echo 'module big;'; i=0; while [ $i -lt 2100 ]; do echo "// line $i"; i=$((i + 1)); done; echo 'pub fn one() -> [] int { return 1; }'; } > "$rc/reply.1"
 out=$(run "$rp" "$rc" "$w" refactor --attempts 1 --max-bytes 100000); expect "long: refused" "$(attempts "$out")" "1:refused:file-too-long"
+# ... and says what can be done about it, which is not "split it": the change may not be allowed a new source file
+expect "long: says what to do" "$(printf '%s\n' "$out" | grep -c 'file-too-long.*the file has 2106 lines; a file stays under 2000: make the change smaller, or put the code in another file this change may write')" 1
+# a file that was already over 2000 lines may grow by 50 in one change and not by 51; one under it may not be taken over it
+# longrepo <lines of the file at the base> -> a repository whose src/big.cho has that many lines
+longrepo() { r=$(newrepo); { echo 'edition 7;'; echo; echo 'module big;'; echo; i=5; while [ $i -le "$1" ]; do echo "// line $i"; i=$((i + 1)); done; } > "$r/src/big.cho"; echo "$r"; }
+# grow <recipes> <lines>: a reply that adds a function to src/big.cho which makes the file that many lines longer (at least 4: three of its own and the blank line before it)
+grow() { { echo '=== FILE src/big.cho'; echo 'pub fn grown() -> [] int {'; i=5; while [ $i -le "$2" ]; do echo "    // step $i"; i=$((i + 1)); done; echo '    return 1;'; echo '}'; } > "$1/reply.1"; }
+rp=$(longrepo 2100); rc=$(newrc); w="$d/w-long-50"; grow "$rc" 50
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1 --max-bytes 100000); expect "long, over at the base, 50 more: passed" "$(attempts "$out")" "1:passed"
+expect "long, over at the base, 50 more: the file has 2150 lines" "$(wc -l < "$w/tree/src/big.cho" | tr -d ' ')" 2150
+rp=$(longrepo 2100); rc=$(newrc); w="$d/w-long-51"; grow "$rc" 51
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1 --max-bytes 100000); expect "long, over at the base, 51 more: refused" "$(attempts "$out")" "1:refused:file-too-long"
+expect "long, over at the base, 51 more: says both counts and the bound" "$(printf '%s\n' "$out" | grep -c 'file-too-long.*the file has 2151 lines and had 2100; a file over 2000 lines may grow by at most 50 in one change: make the change smaller')" 1
+rp=$(longrepo 2000); rc=$(newrc); w="$d/w-long-cross"; grow "$rc" 4
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1 --max-bytes 100000); expect "long, 2000 at the base, 4 more: refused" "$(attempts "$out")" "1:refused:file-too-long"
+expect "long, 2000 at the base: not said to have been over" "$(printf '%s\n' "$out" | grep -c 'file-too-long.*the file has 2004 lines; a file stays under 2000')" 1
+rp=$(longrepo 1990); rc=$(newrc); w="$d/w-long-under"; grow "$rc" 10
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1 --max-bytes 100000); expect "long, 1990 at the base, 10 more: passed" "$(attempts "$out")" "1:passed"
 
 # fmt: a reply the formatter cannot read is refused as fmt-failed, with the formatter's words in the retry
 rp=$(newrepo); rc=$(newrc); w="$d/w-fmt"
