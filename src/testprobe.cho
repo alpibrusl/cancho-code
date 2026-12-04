@@ -20,6 +20,12 @@ pub fn sh[&h, &x, &c, &k](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, sc
 
 // `sh` with `input` on the script's standard input.
 pub fn sh_in[&h, &x, &c, &k, &n](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, script: &k [byte], input: &n [byte], most: int, timeout: int) -> [heap, exec(""), clock, poll] (int, buffer.Buffer) {
+    return sh_code(heap, exec, clock, script, input, most, timeout, 0 - 1);
+}
+
+// `sh_in`, with the code that a script which ran past `timeout` answers (`timed`), so that a caller can tell a time limit from the other ways of not
+// running (those stay -1).
+pub fn sh_code[&h, &x, &c, &k, &n](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, script: &k [byte], input: &n [byte], most: int, timeout: int, timed: int) -> [heap, exec(""), clock, poll] (int, buffer.Buffer) {
     var argv = buffer.append(heap, buffer.empty(heap, len(script) + 8), "-c\0");
     argv = buffer.append(heap, argv, script);
     argv = buffer.append(heap, argv, "\0");
@@ -43,6 +49,7 @@ pub fn sh_in[&h, &x, &c, &k, &n](heap: &!h Heap, exec: &x Exec(""), clock: &c Cl
                                 code = n;
                             }
                             process.Ran::TimedOut => {
+                                code = timed;
                             }
                             process.Ran::TooMuch => {
                             }
