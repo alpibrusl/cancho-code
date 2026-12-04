@@ -1654,7 +1654,8 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                     }
                     var acode = 0 - 1;
                     borrow run_agent as &raq in {
-                        let (code, said) = sh(heap, exec, clock, buffer.bytes(raq), 4096, agent_ms);
+                        // -2: the agent ran past --agent-seconds (said as `agent-timeout` below); the other ways of not answering stay -1
+                        let (code, said) = testprobe.sh_code(heap, exec, clock, buffer.bytes(raq), "", 4096, agent_ms, 0 - 2);
                         buffer.drop(heap, said);
                         acode = code;
                     }
@@ -1748,6 +1749,22 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                         }
                         buffer.drop(heap, feedback);
                         feedback = change.error_line(heap, buffer.empty(heap, 64), "agent-gave-up", "-", "your last reply had no usable change: answer with `=== FILE <path>` sections");
+                    } else if acode == 0 - 2 {
+                        // a time limit is not an agent that cannot be reached: the log says which, and how long the wait was. The verdict and the exit
+                        // code stay those of an agent that gave no answer (docs/repo-patch.md, "One attempt")
+                        l2 = buffer.append(heap, l2, "\tagent-timeout\n");
+                        borrow l2 as &l2r in {
+                            say(heap, io, fs, buffer.bytes(lg), buffer.bytes(l2r));
+                        }
+                        var te = buffer.append(heap, buffer.empty(heap, 200), "[CHANGE_ERROR]\tagent-timeout\t-\tthe agent did not finish in ");
+                        te = buffer.push_nat(heap, te, agent_ms / 1000);
+                        te = buffer.append(heap, te, " seconds (--agent-seconds); one attempt may be several calls to the model, and whatever it was writing is lost\n");
+                        borrow te as &ter in {
+                            say(heap, io, fs, buffer.bytes(lg), buffer.bytes(ter));
+                        }
+                        buffer.drop(heap, te);
+                        status = 4;
+                        going = false;
                     } else {
                         l2 = buffer.append(heap, l2, "\tprovider_error\n");
                         borrow l2 as &l2r in {
@@ -1865,7 +1882,9 @@ pub fn go[&h, &x, &c, &i, &z, &g](heap: &!h Heap, exec: &x Exec(""), clock: &c C
         good = false;
     }
     var attempts = 4;
-    var agent_s = 300;
+    // 900: an agent may call the model three times for one attempt (a reply cut off is asked for again with a higher bound), and one such call was
+    // measured at 128 seconds; 300 ended an attempt eleven seconds before its third reply (cancho-forge docs/feature-pipeline.md, section 14)
+    var agent_s = 900;
     var test_s = 300;
     var max_files = 8;
     var max_bytes = 65536;
