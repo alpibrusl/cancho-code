@@ -5,35 +5,35 @@ confirmed by the board, and Forge acts on no product whose status is draft.
 
 ## What it is for
 
-- Changing a repository's Cancho code on request: it selects the code a request names, patches it, and refuses a change that fails the project's own build and tests (from #122, #125, #141)
-- Turning a brief into a verified build, one unit at a time, with each attempt checked by the cancho compiler and its own examples (from `README.md`) — README only; the README is 82 code commits behind
-- Recording every run in a journal and a read-only board, so a person can see each unit's story (from `README.md`) — README only; the README is 82 code commits behind
+- Turning a plain-language brief into a plan of small units, each built and checked on its own, so a run ends in a verdict rather than a transcript (from #2, `README.md`)
+- Changing an existing cancho repository in place, with the change selected from the repository and checked by its own build and tests (from #122, #121, #127)
+- Showing the model only the code a request names, narrowed until it fits, so a repository too large to show whole can still be changed (from #128, #129, #141)
+- Keeping a journal and a read-only board for every run, so each unit's history can be read (from #5, `README.md`)
 
 ## Whom it serves first
 
-- Developers who want a verdict from an AI coding assistant rather than a transcript to read (from `README.md`) — README only; the README is 82 code commits behind
-- Developers who run Cancho code changes through a weaker model, whose answers the tool puts into its own form (from #133)
-- Developers who work with a model through Claude or a local model through Ollama and choose it on each run (from `README.md`) — README only; the README is 82 code commits behind
+- Developers who write in cancho and run cancho-code from a terminal with their own Claude key or a local model through Ollama (from #8, `README.md`)
+- Coding agents that drive it through the Claude Code skill or the MCP server (from #115, `README.md`)
 
 ## What it will not do
 
-- Reach the network from its build, plan, tree, lessons or board steps; only the agent and provider steps reach a model host (from `authority`)
-- Touch signals or foreign code in any of its steps (from `authority`)
-- Choose a model for you: the provider and the model are named on every run, with no default (from `README.md`) — README only; the README is 82 code commits behind
+- Only the model provider and the native agent hold network output; the build, plan, board, lessons, project, tree and MCP programs never touch the network (from `authority`)
+- No default model: the user chooses the provider and the model on every run (from `README.md`) — README only; the README is 83 code commits behind
+- No "done" on the model's word: a task is done only when the compiler and the task's own examples say so (from #2, `README.md`)
 
 ## Intents, in order (draft)
 
-1. Make the acceptance check run the compiler with the HOME and CANCHO_CACHE it needs, so units are no longer all refused (from #131)
-2. Limit the native agent's net_out to the model host alone, not any host (from #104, `authority`)
-3. Speak the 2026-07-28 MCP revision alongside 2025-11-25 for clients that use it (from #115)
-4. Add resume tools for stuck runs: retry all stuck units, a per-retry model, and a stuck list with commands (from #80)
-5. Measure the builds against independent audits, as the evaluation in #9 asks (from #9, `README.md`)
+1. Fix the acceptance check, which runs the compiler without HOME or CANCHO_CACHE and so refuses every unit (from #131)
+2. Let cancho-code build its own programs with `build --repo` through a `cancho.toml` for them (from #151, #121)
+3. Let a change delete or move a whole file, not only edit its contents (from #150)
+4. Show that a change's tests catch a wrong implementation by mutating the new code (from #149, #138)
+5. Serve the 2026-07-28 MCP revision alongside 2025-11-25, so clients without a handshake can connect (from #115, #84)
 
 ## Facts
 
 Derived by the program from the repository's own files; each says where it came from.
 
-- README.md: last changed at `ac40825` (2026-10-16); 82 commits after it touch code, outside `docs/` and `*.md`, merges not counted
+- README.md: last changed at `ac40825` (2026-10-16); 83 commits after it touch code, outside `docs/` and `*.md`, merges not counted
   (from the operator's `git log`, cancho-forge `spike/product-init/run.sh`). A drafted line only the README says is marked so.
 - The effects of each program (`cancho authority`) were handed to the question; a line naming `authority` comes from
   that report, which the pull request that started this folder quotes.
