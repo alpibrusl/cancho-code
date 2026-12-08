@@ -1124,12 +1124,12 @@ pub fn is_header[&s](s: &s [byte], i: int) -> [] bool {
     return (i == 0 || int_of(s[i - 1]) == 10) && match_at(s, i, "=== FILE ");
 }
 
-// The first line at or after `from` (before `hi`) that begins with `=== FILE `, as its offset, or -1.
+// The first line at or after `from` (before `hi`) that begins with `=== FILE ` or `=== BLOCKED ` (a claim, src/change.cho), as its offset, or -1.
 fn header_from[&s](s: &s [byte], from: int, hi: int) -> [] int {
     var i = from;
     var found = 0 - 1;
     while found < 0 && i < hi {
-        if (i == 0 || int_of(s[i - 1]) == 10) && match_at(s, i, "=== FILE ") {
+        if (i == 0 || int_of(s[i - 1]) == 10) && (match_at(s, i, "=== FILE ") || match_at(s, i, "=== BLOCKED ")) {
             found = i;
         }
         i = i + 1;

@@ -1,0 +1,64 @@
+edition 7;
+
+module blocked;
+
+// `blocked` -- a claim of `=== BLOCKED` in an attempt's answer, taken or refused (docs/repo-patch.md, "Blocked on another repository"). The
+// rules are src/change.cho's (`blocked_problem`, `blocked_record`); this is the half that reads the answer and writes `WORKDIR/blocked.md`, kept
+// out of src/repochange.cho, which is over 2000 lines.
+
+import change;
+import std.buffer;
+
+fn cat2[&h, &a, &b](heap: &!h Heap, x: &a [byte], y: &b [byte]) -> [heap] buffer.Buffer {
+    return buffer.append(heap, buffer.append(heap, buffer.empty(heap, len(x) + len(y) + 8), x), y);
+}
+
+// The file at `path`, whole, when it is at most 1 MiB.
+fn slurp[&h, &f, &p](heap: &!h Heap, fs: &f Fs(""), path: &p [byte]) -> [heap, fs_read("")] (buffer.Buffer, bool) {
+    let store = box_slice(heap, 1048577, byte_of(0));
+    var out = buffer.empty(heap, 16);
+    var ok = false;
+    borrow mut store as &!sw in {
+        let n = fs_read(fs, path, contents(sw));
+        if n >= 0 && n <= 1048576 {
+            ok = true;
+            out = buffer.append(heap, out, contents(sw)[0..n]);
+        }
+    }
+    unbox_slice(heap, store);
+    return (out, ok);
+}
+
+// A claim in this attempt's answer (`=== BLOCKED`, docs/repo-patch.md "Blocked on another repository"): (0, "") when there is none; (1, "") when it is
+// taken, `WORKDIR/blocked.md` written; (2, tag) when it is refused. `evidence` is the feedback of the last attempt refused with build-failed or
+// tests-failed, empty when there was none.
+pub fn claim_of[&h, &z, &w, &v](heap: &!h Heap, fs: &z Fs(""), wd: &w [byte], attempt: int, evidence: &v [byte]) -> [heap, fs_read(""), fs_write("")] (int, &static [byte]) {
+    let bundle = cat2(heap, wd, "/bundle.txt");
+    var c = 0;
+    var tag = "";
+    borrow bundle as &br in {
+        let (env, ok) = slurp(heap, fs, buffer.bytes(br));
+        borrow env as &er in {
+            if ok && change.blocked_count(buffer.bytes(er)) > 0 {
+                tag = change.blocked_problem(buffer.bytes(er), len(evidence) > 0);
+                if len(tag) == 0 {
+                    let rec = change.blocked_record(heap, buffer.bytes(er), attempt, evidence);
+                    let out = cat2(heap, wd, "/blocked.md");
+                    borrow out as &oq in {
+                        borrow rec as &rq in {
+                            fs_write(fs, buffer.bytes(oq), buffer.bytes(rq));
+                        }
+                    }
+                    buffer.drop(heap, out);
+                    buffer.drop(heap, rec);
+                    c = 1;
+                } else {
+                    c = 2;
+                }
+            }
+        }
+        buffer.drop(heap, env);
+    }
+    buffer.drop(heap, bundle);
+    return (c, tag);
+}
