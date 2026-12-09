@@ -234,6 +234,7 @@ M = [
  ("long-had-not-said", "repochange.cho", "                            if bl > 2000 {", "                            if false {"),
  ("blocked-not-an-envelope", "splice.cho", '(match_at(s, i, "=== FILE ") || match_at(s, i, "=== BLOCKED "))', 'match_at(s, i, "=== FILE ")'),
  ("blocked-evidence-off", "change.cho", "    if !evidence {\n        return \"blocked-without-evidence\";", "    if false {\n        return \"blocked-without-evidence\";"),
+ ("blocked-self-off", "blocked.cho", "                            if tok && names_self(buffer.bytes(er), buffer.bytes(tr)) {", "                            if false {"),
  ("blocked-alone-off", "change.cho", "if blocked_count(env) != 1 || section_count(env) > 0 {", "if false {"),
  ("blocked-evidence-from-the-model", "change.cho", "    b = buffer.append(heap, b, evidence);\n    if len(evidence) > 0", "    b = buffer.append(heap, b, env[bs..bz]);\n    if len(evidence) > 0"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
@@ -2049,6 +2050,26 @@ out=$(run "$rp" "$rc" "$w" refactor --attempts 3); r=$?
 expect "two claims: blocked-mixed, then one is taken" "$r $(attempts "$out")" "5 1:refused:tests-failed 2:refused:blocked-mixed 3:blocked"
 has "two claims: the feedback says why" "$(cat "$rc/feedback.3")" "blocked-mixed"
 expect "two claims: the evidence is still the tests' refusal" "$(sed -n '/^## What the tool saw$/,$p' "$w/blocked.md" | tail -n +3)" "$(cat "$rc/feedback.2")"
+# blocked-self: a claim naming the repository being changed (its cancho.toml's [package] name), with evidence and without; a [[bin]] name is not it
+SELFCLAIM='=== BLOCKED mathproj
+title: the fault is in this very repository
+The tests fail and the fix is somewhere else.'
+rp=$(newproject); rc=$(newrc); w="$d/w-blk-self"
+printf '=== FILE src/mathx.cho\nremove fn triple\n' > "$rc/reply.1"; printf '%s\n' "$SELFCLAIM" > "$rc/reply.2"; printf '%s\n' "$CLAIM" > "$rc/reply.3"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 3); r=$?
+expect "blocked-self after build-failed: refused, then another claim is taken" "$r $(attempts "$out")" "5 1:refused:build-failed 2:refused:blocked-self 3:blocked"
+has "blocked-self: the feedback says why" "$(cat "$rc/feedback.3")" "blocked-self"
+has "blocked-self: the feedback says it is this repository" "$(cat "$rc/feedback.3")" "the name given is this repository's own"
+rp=$(newproject); rc=$(newrc); w="$d/w-blk-self-first"
+printf '%s\n' "$SELFCLAIM" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1)
+expect "blocked-self in the first attempt: blocked-self, not blocked-without-evidence" "$(attempts "$out")" "1:refused:blocked-self"
+[ -e "$w/blocked.md" ] && { echo "FAIL: blocked-self: blocked.md written" >&2; fail=1; }
+rp=$(newproject); rc=$(newrc); w="$d/w-blk-self-bin"
+sed -i.bak '/^\[package\]/,/^$/s/^name = "mathproj"/name = "otherpkg"/' "$rp/cancho.toml" && rm -f "$rp/cancho.toml.bak"
+printf '=== FILE src/mathx.cho\nremove fn triple\n' > "$rc/reply.1"; printf '%s\n' "$SELFCLAIM" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2); r=$?
+expect "a [[bin]] name is not the repository's: the claim is taken" "$r $(attempts "$out")" "5 1:refused:build-failed 2:blocked"
 # its shape
 for spec in 'Cancho|title: t|body|upper case' 'cancho|title t|body|no title' 'cancho|title: t||no body' 'a/b|title: t|body|a slash' \
             "cancho|title: $(printf '%201s' '' | tr ' ' x)|body|a title of 201 bytes"; do
