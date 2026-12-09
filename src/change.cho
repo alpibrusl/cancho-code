@@ -589,6 +589,146 @@ pub fn section_count[&e](env: &e [byte]) -> [] int {
     return n;
 }
 
+// ---- `=== BLOCKED <sibling>`: the change says another repository is at fault (docs/repo-patch.md, "Blocked on another repository") -------------
+
+fn blocked_at[&s](s: &s [byte], i: int) -> [] bool {
+    return (i == 0 || int_of(s[i - 1]) == 10) && i + 12 <= len(s) && bytes.equal(s[i..i + 12], "=== BLOCKED ");
+}
+
+// How many lines of `env` begin with `=== BLOCKED `.
+pub fn blocked_count[&e](env: &e [byte]) -> [] int {
+    var n = 0;
+    var i = 0;
+    while i < len(env) {
+        if blocked_at(env, i) {
+            n = n + 1;
+        }
+        i = line_end(env, i) + 1;
+    }
+    return n;
+}
+
+fn name_byte(c: int) -> [] bool {
+    return c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 45 || c == 95 || c == 46;
+}
+
+// The parts of a claim (the first `=== BLOCKED` line): the offsets of the sibling's name, of the title and of the body, each trimmed; -1 for a part
+// that is not there.
+pub fn blocked_parts[&e](env: &e [byte]) -> [] (int, int, int, int, int, int) {
+    var h = 0 - 1;
+    var i = 0;
+    while h < 0 && i < len(env) {
+        if blocked_at(env, i) {
+            h = i;
+        }
+        i = line_end(env, i) + 1;
+    }
+    if h < 0 {
+        return (0 - 1, 0 - 1, 0 - 1, 0 - 1, 0 - 1, 0 - 1);
+    }
+    let eol = line_end(env, h);
+    var a = h + 12;
+    var z = eol;
+    while z > a && is_space(int_of(env[z - 1])) {
+        z = z - 1;
+    }
+    if z - 3 >= a && bytes.equal(env[z - 3..z], "===") {
+        z = z - 3;
+        while z > a && is_space(int_of(env[z - 1])) {
+            z = z - 1;
+        }
+    }
+    while a < z && is_space(int_of(env[a])) {
+        a = a + 1;
+    }
+    let t0 = eol + 1;
+    if t0 >= len(env) {
+        return (a, z, 0 - 1, 0 - 1, 0 - 1, 0 - 1);
+    }
+    let teol = line_end(env, t0);
+    if teol - t0 < 7 || !bytes.equal(env[t0..t0 + 7], "title: ") {
+        return (a, z, 0 - 1, 0 - 1, 0 - 1, 0 - 1);
+    }
+    var ts = t0 + 7;
+    var tz = teol;
+    while tz > ts && is_space(int_of(env[tz - 1])) {
+        tz = tz - 1;
+    }
+    while ts < tz && is_space(int_of(env[ts])) {
+        ts = ts + 1;
+    }
+    var bs = teol + 1;
+    if bs > len(env) {
+        bs = len(env);
+    }
+    var bz = len(env);
+    while bz > bs && is_space(int_of(env[bz - 1])) {
+        bz = bz - 1;
+    }
+    while bs < bz && is_space(int_of(env[bs])) {
+        bs = bs + 1;
+    }
+    return (a, z, ts, tz, bs, bz);
+}
+
+// Is the claim in `env` taken? "" when it is; else the refusal: `blocked-mixed` (a `=== FILE` section beside it, or a second claim),
+// `blocked-malformed` (a name that is not 1 to 64 bytes of a-z 0-9 - _ ., no `title: ` line of 1 to 200 bytes, a body that is empty or over 8000
+// bytes), `blocked-without-evidence` (`evidence` false: no earlier attempt of the run was refused with build-failed or tests-failed).
+pub fn blocked_problem[&e](env: &e [byte], evidence: bool) -> [] &static [byte] {
+    if blocked_count(env) != 1 || section_count(env) > 0 {
+        return "blocked-mixed";
+    }
+    let (a, z, ts, tz, bs, bz) = blocked_parts(env);
+    if z - a < 1 || z - a > 64 {
+        return "blocked-malformed";
+    }
+    var k = a;
+    while k < z {
+        if !name_byte(int_of(env[k])) {
+            return "blocked-malformed";
+        }
+        k = k + 1;
+    }
+    if ts < 0 || tz - ts < 1 || tz - ts > 200 || bz - bs < 1 || bz - bs > 8000 {
+        return "blocked-malformed";
+    }
+    if !evidence {
+        return "blocked-without-evidence";
+    }
+    return "";
+}
+
+// What a refused claim tells the next attempt.
+pub fn blocked_detail(tag: &static [byte]) -> [] &static [byte] {
+    if bytes.equal(tag, "blocked-mixed") {
+        return "a `=== BLOCKED` reply is the whole reply: one claim and no `=== FILE` section";
+    }
+    if bytes.equal(tag, "blocked-malformed") {
+        return "a claim is `=== BLOCKED <name>` (a-z 0-9 - _ .), a line `title: <1 to 200 bytes>`, and why (1 to 8000 bytes)";
+    }
+    return "a claim that another repository is at fault is taken only after a build or a test of this change has failed: try the change first";
+}
+
+// `WORKDIR/blocked.md`, written by the tool: the claim's name, title and body, the attempt, and what the tool saw (`evidence`: the feedback of the last
+// attempt refused with build-failed or tests-failed, as the next attempt was told it). The model writes the first parts; it cannot write the last.
+pub fn blocked_record[&h, &e, &v](heap: &!h Heap, env: &e [byte], attempt: int, evidence: &v [byte]) -> [heap] buffer.Buffer {
+    let (a, z, ts, tz, bs, bz) = blocked_parts(env);
+    var b = buffer.append(heap, buffer.empty(heap, 256 + bz - bs + len(evidence)), "sibling: ");
+    b = buffer.append(heap, b, env[a..z]);
+    b = buffer.append(heap, b, "\ntitle: ");
+    b = buffer.append(heap, b, env[ts..tz]);
+    b = buffer.append(heap, b, "\nattempt: ");
+    b = buffer.push_nat(heap, b, attempt);
+    b = buffer.append(heap, b, "\n\n");
+    b = buffer.append(heap, b, env[bs..bz]);
+    b = buffer.append(heap, b, "\n\n## What the tool saw\n\n");
+    b = buffer.append(heap, b, evidence);
+    if len(evidence) > 0 && int_of(evidence[len(evidence) - 1]) != 10 {
+        b = buffer.push(heap, b, byte_of(10));
+    }
+    return b;
+}
+
 // ---- one section into one file -------------------------------------------------------------------------------------------------------------
 
 pub fn error_line[&h, &p, &d](heap: &!h Heap, rep: buffer.Buffer, tag: &static [byte], path: &p [byte], detail: &d [byte]) -> [heap] buffer.Buffer {

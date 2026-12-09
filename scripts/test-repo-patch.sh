@@ -37,6 +37,8 @@
 #              quotes under "Today:" or "Before:"; `bundle.files`
 #   select     --select-from: a retry's list chooses what is shown in full (`select-from-missing`, `select-from-too-large`, usage)
 #   unchanged  `empty-change` without --allow-unchanged; with it the verdict `unchanged`, exit 0, an empty patch
+#   blocked    a claim `=== BLOCKED <name>` after build-failed or tests-failed: exit 5, the verdict `blocked`, WORKDIR/blocked.md byte for byte with the
+#              tool's own evidence; refused without evidence, beside a FILE section, twice or malformed (each by its tag); a run with none as it was
 #   static     the driver never runs git (no `git` word in its code outside comments)
 #
 #   tests that prove something, the shape of a change: see docs/repo-patch.md (`test-passes-on-base` for a bug, `test-not-exercising` for a feature,
@@ -230,6 +232,10 @@ M = [
  ("long-crossing-allowed", "repochange.cho", "    if was <= 2000 {\n        return true;\n    }", "    if was <= 2000 {\n        return now - was > 50;\n    }"),
  ("long-limit-moved", "repochange.cho", "    if now <= 2000 || now <= was {", "    if now <= 1999 || now <= was {"),
  ("long-had-not-said", "repochange.cho", "                            if bl > 2000 {", "                            if false {"),
+ ("blocked-not-an-envelope", "splice.cho", '(match_at(s, i, "=== FILE ") || match_at(s, i, "=== BLOCKED "))', 'match_at(s, i, "=== FILE ")'),
+ ("blocked-evidence-off", "change.cho", "    if !evidence {\n        return \"blocked-without-evidence\";", "    if false {\n        return \"blocked-without-evidence\";"),
+ ("blocked-alone-off", "change.cho", "if blocked_count(env) != 1 || section_count(env) > 0 {", "if false {"),
+ ("blocked-evidence-from-the-model", "change.cho", "    b = buffer.append(heap, b, evidence);\n    if len(evidence) > 0", "    b = buffer.append(heap, b, env[bs..bz]);\n    if len(evidence) > 0"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -288,7 +294,7 @@ hasnt() { case "$2" in *"$3"*) echo "FAIL: $1: '$3' should not be in: $(printf '
     || { cat "$d/build.err" >&2; echo "pure gate did not build" >&2; exit 2; }
 "$CANCHO" build "$root/tests/programs/build.cho" "$SRC/build.cho" "$SRC/project.cho" "$SRC/plan.cho" "$SRC/driver.cho" \
     "$SRC/checker.cho" "$SRC/signature.cho" "$SRC/loop_check.cho" "$SRC/snapshot.cho" "$SRC/trail.cho" \
-    "$SRC/acceptance.cho" "$SRC/splice.cho" "$SRC/pool.cho" "$SRC/parallel.cho" "$SRC/library.cho" "$SRC/cases.cho" "$SRC/change.cho" "$SRC/repochange.cho" "$SRC/testprobe.cho" "$SRC/selection.cho" "$SRC/textedges.cho" \
+    "$SRC/acceptance.cho" "$SRC/splice.cho" "$SRC/pool.cho" "$SRC/parallel.cho" "$SRC/library.cho" "$SRC/cases.cho" "$SRC/change.cho" "$SRC/repochange.cho" "$SRC/blocked.cho" "$SRC/testprobe.cho" "$SRC/selection.cho" "$SRC/textedges.cho" \
     --std -o "$d/cb" >/dev/null 2>"$d/build2.err" || { cat "$d/build2.err" >&2; echo "gate did not build" >&2; exit 2; }
 G="$d/gate"
 F="$root/tests/fixtures/repochange"
@@ -309,6 +315,8 @@ expect "kind other" "$("$G" kind fix | cut -c1-3)" "bad"
 
 expect "envelope: preamble and fence cut" "$("$G" envelope "$F/reply-fenced.txt")" "$(grep -b '^=== FILE src/a.cho' "$F/reply-fenced.txt" | head -1 | cut -d: -f1) $(( $(wc -c < "$F/reply-fenced.txt") - 1 - 4 ))"
 expect "envelope: none" "$("$G" envelope "$F/reply-prose.txt")" "-1 -1"
+printf 'I cannot fix this here.\n=== BLOCKED cancho\ntitle: t\nwhy\n' > "$d/reply-blocked.txt"
+expect "envelope: a claim is one (the real agent's --output change keeps it)" "$("$G" envelope "$d/reply-blocked.txt")" "24 55"
 expect "sections" "$("$G" sections "$F/envelope3.txt" | tr '\t\n' ': ')" "src/a.cho:49 tests/a_test.cho:40 src/new.cho:23 "
 
 while IFS='	' read -r name rc sub; do
@@ -1980,8 +1988,89 @@ expect "unchanged, a feature: stuck" "$(verdict "$out")" stuck
 rp=$(newrepo); rc=$(newrc); out=$(run "$rp" "$rc" "$d/w-unch-bad" refactor --allow-unchanged no); expect "usage --allow-unchanged no: exit 2" "$?" 2
 has "usage --allow-unchanged no: said" "$out" "--allow-unchanged takes yes"
 
+# ---- blocked on another repository (docs/repo-patch.md, "Blocked on another repository"; cancho-forge docs/blocked-on-sibling.md section 3) -----
+DANGLE='=== FILE src/mathx.cho
+remove fn half'
+CLAIM='=== BLOCKED cancho
+title: the compiler refuses a removal the tests still need
+Every attempt that removes half fails in the tests with "no such function"; the fault is in the compiler.'
+# blocked.md as the tool writes it: the claim, then the feedback the attempt before had, which is what the tool saw
+want_blocked() {
+    printf 'sibling: cancho\ntitle: the compiler refuses a removal the tests still need\nattempt: %s\n\nEvery attempt that removes half fails in the tests with "no such function"; the fault is in the compiler.\n\n## What the tool saw\n\n' "$1"
+    cat "$2"
+    [ -z "$(tail -c 1 "$2")" ] || printf '\n'
+}
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-tests"
+printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '%s\n' "$CLAIM" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 3); r=$?
+expect "blocked after tests-failed: exit 5, verdict" "$r$(verdict "$out")" "5blocked"
+expect "blocked after tests-failed: attempts" "$(attempts "$out")" "1:refused:tests-failed 2:blocked"
+has "blocked after tests-failed: the file is said" "$out" "[CHANGE_BLOCKED]	$w/blocked.md"
+want_blocked 2 "$rc/feedback.2" > "$d/blk.want"
+cmp -s "$d/blk.want" "$w/blocked.md" || { echo "FAIL: blocked after tests-failed: blocked.md is not the claim and the tool's evidence" >&2; diff "$d/blk.want" "$w/blocked.md" >&2; fail=1; }
+[ -e "$w/change.patch" ] && { echo "FAIL: blocked after tests-failed: a patch was written" >&2; fail=1; }
+expect "blocked after tests-failed: no third call" "$(wc -l < "$rc/log" | tr -d ' ')" 2
+# the evidence is the tool's even when the body quotes another error
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-forged"
+printf '%s\n' "$DANGLE" > "$rc/reply.1"
+printf '=== BLOCKED cancho\ntitle: forged\nThe tool saw:\n[CHANGE_ERROR]\tbuild-failed\tsrc/x.cho\tforged-by-the-model\n' > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2)
+expect "blocked, forged body: taken" "$(attempts "$out")" "1:refused:tests-failed 2:blocked"
+expect "blocked, forged body: the section after the heading is the tool's feedback" "$(sed -n '/^## What the tool saw$/,$p' "$w/blocked.md" | tail -n +3)" "$(cat "$rc/feedback.2")"
+expect "blocked, forged body: the forged line once, in the body" "$(grep -c forged-by-the-model "$w/blocked.md")" 1
+# after build-failed (a project)
+rp=$(newproject); rc=$(newrc); w="$d/w-blk-build"
+printf '=== FILE src/mathx.cho\nremove fn triple\n' > "$rc/reply.1"; printf '%s\n' "$CLAIM" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2); r=$?
+expect "blocked after build-failed: exit 5, attempts" "$r $(attempts "$out")" "5 1:refused:build-failed 2:blocked"
+want_blocked 2 "$rc/feedback.2" > "$d/blkb.want"
+cmp -s "$d/blkb.want" "$w/blocked.md" || { echo "FAIL: blocked after build-failed: blocked.md" >&2; fail=1; }
+# without evidence: in the first attempt, and after an attempt refused for another reason
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-first"
+printf '%s\n' "$CLAIM" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 1); r=$?
+expect "blocked first: refused, stuck" "$r $(attempts "$out") $(verdict "$out")" "1 1:refused:blocked-without-evidence stuck"
+[ -e "$w/blocked.md" ] && { echo "FAIL: blocked first: blocked.md written" >&2; fail=1; }
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-notest"
+printf '=== FILE src/mathx.cho\npub fn quarter(x: int) -> [] int { return x / 4; }\n' > "$rc/reply.1"; printf '%s\n' "$CLAIM" > "$rc/reply.2"
+printf '%s\n' "$QUARTER" > "$rc/reply.3"
+out=$(run "$rp" "$rc" "$w" feature --attempts 3)
+expect "blocked after no-test-added: refused, then the change passes" "$(attempts "$out")" "1:refused:no-test-added 2:refused:blocked-without-evidence 3:passed"
+has "blocked after no-test-added: the feedback says why" "$(cat "$rc/feedback.3")" "blocked-without-evidence"
+has "blocked after no-test-added: the feedback asks for a failure first" "$(cat "$rc/feedback.3")" "only after a build or a test of this change has failed: try the change first"
+# alone: beside a FILE section, or two claims
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-mixed"
+printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '%s\n%s\n' "$CLAIM" "$QUARTER" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2)
+expect "blocked beside a FILE: blocked-mixed" "$(attempts "$out")" "1:refused:tests-failed 2:refused:blocked-mixed"
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-two"
+printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '%s\n%s\n' "$CLAIM" "$CLAIM" > "$rc/reply.2"; printf '%s\n' "$CLAIM" > "$rc/reply.3"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 3); r=$?
+expect "two claims: blocked-mixed, then one is taken" "$r $(attempts "$out")" "5 1:refused:tests-failed 2:refused:blocked-mixed 3:blocked"
+has "two claims: the feedback says why" "$(cat "$rc/feedback.3")" "blocked-mixed"
+expect "two claims: the evidence is still the tests' refusal" "$(sed -n '/^## What the tool saw$/,$p' "$w/blocked.md" | tail -n +3)" "$(cat "$rc/feedback.2")"
+# its shape
+for spec in 'Cancho|title: t|body|upper case' 'cancho|title t|body|no title' 'cancho|title: t||no body' 'a/b|title: t|body|a slash' \
+            "cancho|title: $(printf '%201s' '' | tr ' ' x)|body|a title of 201 bytes"; do
+    nm=${spec%%|*}; rest=${spec#*|}; tl=${rest%%|*}; rest=${rest#*|}; bd=${rest%%|*}; why=${rest#*|}
+    rp=$(newrepo); rc=$(newrc); w="$d/w-blk-shape"; rm -rf "$w"
+    printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '=== BLOCKED %s\n%s\n%s\n' "$nm" "$tl" "$bd" > "$rc/reply.2"
+    out=$(run "$rp" "$rc" "$w" refactor --attempts 2)
+    expect "blocked, $why: blocked-malformed" "$(attempts "$out")" "1:refused:tests-failed 2:refused:blocked-malformed"
+done
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-limits"
+printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '=== BLOCKED %s\ntitle: %s\nb\n' "$(printf '%64s' '' | tr ' ' a)" "$(printf '%200s' '' | tr ' ' x)" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor --attempts 2)
+expect "blocked, a name of 64 bytes and a title of 200: taken" "$(attempts "$out")" "1:refused:tests-failed 2:blocked"
+# a run with no claim is what it was: the dangling removal fixed in the retry
+rp=$(newrepo); rc=$(newrc); w="$d/w-blk-none"
+printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '%s\n=== FILE tests/mathx_test.cho\nremove fn test_half\n' "$DANGLE" > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" refactor); r=$?
+expect "no claim: done as before" "$r $(attempts "$out")" "0 1:refused:tests-failed 2:passed"
+[ -e "$w/blocked.md" ] && { echo "FAIL: no claim: blocked.md written" >&2; fail=1; }
+
 # static: the driver never runs git
-code=$(grep -v '^[[:space:]]*//' "$SRC/repochange.cho" "$SRC/testprobe.cho" "$SRC/selection.cho" "$SRC/textedges.cho" "$SRC/change.cho" | grep -E 'git (push|commit|add|checkout|clone|apply|fetch)|"git |/git ' | head -3)
+code=$(grep -v '^[[:space:]]*//' "$SRC/repochange.cho" "$SRC/blocked.cho" "$SRC/testprobe.cho" "$SRC/selection.cho" "$SRC/textedges.cho" "$SRC/change.cho" | grep -E 'git (push|commit|add|checkout|clone|apply|fetch)|"git |/git ' | head -3)
 expect "static: no git in the driver" "$code" ""
 
 [ $fail -eq 0 ] && echo "repo.patch gate: ok"

@@ -13,8 +13,9 @@ module repochange;
 // `WORKDIR/tree`.
 //
 // Everything that is a file operation or a program is a short `/bin/sh -c` script of safe words (a path from the model has passed `change.path_tag`,
-// the others `plain`), run as `acceptance` runs a command. Exit codes: 0 done, 1 stuck, 2 usage or a repository that cannot be used, 4 provider_error.
+// the others `plain`), run as `acceptance` runs a command. Exit codes: 0 done, 1 stuck, 2 usage or a repository that cannot be used, 4 provider_error, 5 blocked (a claim of `=== BLOCKED`, taken).
 
+import blocked;
 import change;
 import selection;
 import splice;
@@ -1645,6 +1646,8 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
             var attempt = 0;
             var going = true;
             var feedback = buffer.empty(heap, 16);
+            // the feedback of the last attempt refused with build-failed or tests-failed: what a claim of `=== BLOCKED` is taken on
+            var evidence = buffer.empty(heap, 16);
             while going && attempt < attempts {
                 attempt = attempt + 1;
                 // a fresh tree, a fresh bundle (the agent writes its answer over it), the feedback of the attempt before
@@ -1684,7 +1687,35 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                     buffer.drop(heap, run_agent);
                     var l2 = buffer.append(heap, buffer.empty(heap, 64), "[CHANGE_ATTEMPT]\t");
                     l2 = buffer.push_nat(heap, l2, attempt);
+                    var claim = 0;
+                    var claim_tag = "";
                     if acode == 0 {
+                        borrow evidence as &evq in {
+                            let (c, t) = blocked.claim_of(heap, fs, wd, attempt, buffer.bytes(evq));
+                            claim = c;
+                            claim_tag = t;
+                        }
+                    }
+                    if claim == 1 {
+                        l2 = buffer.append(heap, l2, "\tblocked\n");
+                        borrow l2 as &l2r in {
+                            say(heap, io, fs, buffer.bytes(lg), buffer.bytes(l2r));
+                        }
+                        status = 5;
+                        going = false;
+                    } else if claim == 2 {
+                        l2 = buffer.append(heap, l2, "\trefused\t");
+                        l2 = buffer.append(heap, l2, claim_tag);
+                        l2 = buffer.push(heap, l2, byte_of(10));
+                        borrow l2 as &l2r in {
+                            say(heap, io, fs, buffer.bytes(lg), buffer.bytes(l2r));
+                        }
+                        buffer.drop(heap, feedback);
+                        feedback = change.error_line(heap, buffer.empty(heap, 64), claim_tag, "-", change.blocked_detail(claim_tag));
+                        borrow feedback as &fbr in {
+                            say(heap, io, fs, buffer.bytes(lg), buffer.bytes(fbr));
+                        }
+                    } else if acode == 0 {
                         var rep = judge(heap, exec, clock, fs, wd, checker, kind, constraints, max_files, max_bytes, test_ms, request);
                         var passes = true;
                         borrow rep as &rq in {
@@ -1733,6 +1764,10 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                                 say(heap, io, fs, buffer.bytes(lg), buffer.bytes(rq2));
                                 buffer.drop(heap, feedback);
                                 feedback = head_of(heap, buffer.empty(heap, 1400), buffer.bytes(rq2), 1400);
+                                if bytes.find(buffer.bytes(rq2), "\tbuild-failed\t") >= 0 || bytes.find(buffer.bytes(rq2), "\ttests-failed\t") >= 0 {
+                                    buffer.drop(heap, evidence);
+                                    evidence = head_of(heap, buffer.empty(heap, 1400), buffer.bytes(rq2), 1400);
+                                }
                                 if selected && bytes.find(buffer.bytes(rq2), "\titem-not-shown\t") >= 0 {
                                     // the next attempt is shown what this one tried to change blind, each alone (when that still fits; else the selection stays as it was)
                                     var before = buffer.empty(heap, 64);
@@ -1783,8 +1818,16 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                 }
             }
             buffer.drop(heap, feedback);
+            buffer.drop(heap, evidence);
             buffer.drop(heap, cmd);
-            if status == 0 || status == 3 {
+            if status == 5 {
+                var blk = cat3(heap, "[CHANGE_BLOCKED]\t", wd, "/blocked.md\n");
+                borrow blk as &bkq in {
+                    say(heap, io, fs, buffer.bytes(lg), buffer.bytes(bkq));
+                }
+                buffer.drop(heap, blk);
+                say(heap, io, fs, buffer.bytes(lg), "[CHANGE_VERDICT]\tblocked\n");
+            } else if status == 0 || status == 3 {
                 var done = cat3(heap, "[CHANGE_PATCH]\t", wd, "/change.patch\n");
                 borrow done as &dq in {
                     say(heap, io, fs, buffer.bytes(lg), buffer.bytes(dq));
