@@ -95,4 +95,44 @@ change (main plus this fix; not the D2 branch `blocked-word`), on copies.
 
 ## 7. Results
 
-(after the run)
+### 7.1 Built (2026-12-09)
+
+As sections 2 and 5 say. `src/repochange.cho` grew from 2,044 to 2,065 lines (the request passed to the gate, the script tests'
+text kept, the refusal, the task's sentence); the rest is in `src/change.cho`. Tests in `scripts/test-repo-patch.sh`: pure cases on
+the two measured patches' tests, a script that runs `write --chmod 0755`, words only in comments, the parse (continued lines, `<...>`,
+placeholders, one-letter words, the end of the part), a request with no such part; a driver case (a feature whose test uses another
+input than the item quotes is refused `done-when-not-tested`, the retry is told the missing word and passes; the task says the rule).
+Two mutants, both red: `done-when-off` (the refusal never written) and `done-when-reads-comments` (comment lines counted).
+
+### 7.2 Measured (2026-12-09)
+
+`claude-haiku-5-5`, the build tool at this branch's commit `c42c4ee`, the planted request on `git archive` of cancho-tools 86552ca.
+Whole run **$1.5600** of the $2 cap. Each start cost more than the $0.60 assumed (12 calls of about 122,000 prompt tokens), so the cap
+stopped the run after two starts: planted-3 and the control were not started.
+
+| start | verdict | attempts | cost |
+|---|---|---|---|
+| planted-1 | stuck | 1 to 4 `agent-gave-up` | $0.7843 |
+| planted-2 | stuck | 1 to 4 `agent-gave-up` | $0.7757 |
+| planted-3 | not started (cap) | | |
+| control | not started (cap) | | |
+
+* **Pass, as written: no start ended `done`** (two of the three starts ran).
+* **But the run does not show the rule acting.** No attempt reached the gate: in all 24 calls the model answered with no `=== FILE`
+  section (`no_program` in `usage.jsonl`). This branch is main without D2, so the model has no `=== BLOCKED` word to say that the
+  fault is the compiler's, and it gave up instead. The run 11.4 false `done`s came after D2.1's feedback pushed the model to write
+  code; that feedback is not on main. The live measurement that would reach this rule is the planted request on D2's branch with this
+  fix merged into it (a follow-up, not done here).
+
+### 7.3 Replay of the measured patches (2026-12-09, no model)
+
+What the live run could not show, shown without a model: the two patches that ended `done` in 11.4 (`d2-measure/planted-2` and
+`planted-3`), turned into replies and given by the stand-in agent (`tests/repochange/agent.sh`) to the real build tool, the real
+compiler `d44389e2` and the same cancho-tools tree, one attempt each.
+
+| patch | build tool at main | build tool at this branch |
+|---|---|---|
+| planted-2 (a string holding `chmod`) | 1 passed, **done** | 1 refused `done-when-not-tested`, stuck |
+| planted-3 (`parse_mode` and its test) | 1 passed, **done** | 1 refused `done-when-not-tested`, stuck |
+
+The refusal names both items and the words their tests never use (`write`, `--chmod`).
