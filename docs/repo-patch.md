@@ -258,7 +258,7 @@ The rules (`change.blocked_problem`; the reading and the writing are `src/blocke
 |---|---|
 | `blocked-mixed` | the claim is beside a `=== FILE` section, or there are two claims |
 | `blocked-malformed` | the name is not 1 to 64 bytes of `a-z 0-9 - _ .`, the line after the header is not `title: ` and 1 to 200 bytes, or the body is empty or over 8,000 bytes |
-| `blocked-without-evidence` | no earlier attempt of this run was refused with `build-failed` or `tests-failed`: the tool has seen no failure the claim could be about |
+| `blocked-without-evidence` | no earlier attempt of this run was refused with `build-failed` or `tests-failed`: the tool has seen no failure the claim could be about. The feedback asks for the smallest change that uses what the model believes is missing, so that its refusal becomes the evidence |
 
 A claim that passes **ends the run**: `[CHANGE_ATTEMPT]<TAB>N<TAB>blocked`, `[CHANGE_BLOCKED]<TAB>WORKDIR/blocked.md`, the last line
 `[CHANGE_VERDICT]<TAB>blocked`, **exit 5**, and no patch. `WORKDIR/blocked.md` is written by the tool:

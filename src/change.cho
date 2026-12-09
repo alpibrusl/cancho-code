@@ -706,7 +706,7 @@ pub fn blocked_detail(tag: &static [byte]) -> [] &static [byte] {
     if bytes.equal(tag, "blocked-malformed") {
         return "a claim is `=== BLOCKED <name>` (a-z 0-9 - _ .), a line `title: <1 to 200 bytes>`, and why (1 to 8000 bytes)";
     }
-    return "a claim that another repository is at fault is taken only after a build or a test of this change has failed: try the change first";
+    return "a claim that another repository is at fault is taken only after a build or a test of this change has failed, and none has: write the smallest change that uses what you believe is missing (call it, import it, test it), so that the build or a test refuses it; that refusal is the evidence a claim on the next attempt needs";
 }
 
 // `WORKDIR/blocked.md`, written by the tool: the claim's name, title and body, the attempt, and what the tool saw (`evidence`: the feedback of the last
