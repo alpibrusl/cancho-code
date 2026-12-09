@@ -1752,3 +1752,246 @@ pub fn assertion_note[&h, &n, &f, &s](heap: &!h Heap, name: &n [byte], file: &f 
     }
     return buffer.push(heap, b, byte_of(10));
 }
+
+// ---- what a feature's tests must show: the request's "Done when" (docs/done-when.md, `done-when-not-tested`) ------------------------------
+
+fn dw_byte(c: int) -> [] bool {
+    return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 || c == 45;
+}
+
+fn dw_lower(c: int) -> [] int {
+    if c >= 65 && c <= 90 {
+        return c + 32;
+    }
+    return c;
+}
+
+fn dw_indent[&t](t: &t [byte]) -> [] int {
+    var i = 0;
+    while i < len(t) && (int_of(t[i]) == 32 || int_of(t[i]) == 9) {
+        i = i + 1;
+    }
+    return i;
+}
+
+// `* `, `- ` or digits and `. ` at the start of `t` (its indent cut off): an item of a list.
+fn dw_item_start[&t](t: &t [byte]) -> [] bool {
+    if len(t) >= 2 && (int_of(t[0]) == 42 || int_of(t[0]) == 45) && int_of(t[1]) == 32 {
+        return true;
+    }
+    var i = 0;
+    while i < len(t) && int_of(t[i]) >= 48 && int_of(t[i]) <= 57 {
+        i = i + 1;
+    }
+    return i > 0 && i + 1 < len(t) && int_of(t[i]) == 46 && int_of(t[i + 1]) == 32;
+}
+
+// Does the line, after any `#` and spaces, start with `Done when` (any case)?
+fn dw_head[&t](t: &t [byte]) -> [] bool {
+    var i = 0;
+    while i < len(t) && (int_of(t[i]) == 35 || int_of(t[i]) == 32 || int_of(t[i]) == 9) {
+        i = i + 1;
+    }
+    let want = "done when";
+    if i + len(want) > len(t) {
+        return false;
+    }
+    var k = 0;
+    while k < len(want) {
+        if dw_lower(int_of(t[i + k])) != int_of(want[k]) {
+            return false;
+        }
+        k = k + 1;
+    }
+    return true;
+}
+
+// The items of the request's "Done when" part, one per line (a continued line joined to its item with a space).
+pub fn done_when_items[&h, &q](heap: &!h Heap, request: &q [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, 256);
+    var in_part = false;
+    var have = false;
+    var i = 0;
+    var going = true;
+    while going && i < len(request) {
+        let e = line_end(request, i);
+        let ln = request[i..e];
+        let ind = dw_indent(ln);
+        let rest = ln[ind..len(ln)];
+        if in_part == false {
+            in_part = dw_head(ln);
+        } else if len(bytes.trim(rest)) == 0 {
+            // a blank line between items
+        } else if int_of(rest[0]) == 35 {
+            going = false;
+        } else if dw_item_start(rest) {
+            if have {
+                out = buffer.push(heap, out, byte_of(10));
+            }
+            out = buffer.append(heap, out, bytes.trim(rest));
+            have = true;
+        } else if ind > 0 && have {
+            out = buffer.push(heap, out, byte_of(32));
+            out = buffer.append(heap, out, bytes.trim(rest));
+        } else {
+            going = false;
+        }
+        i = e + 1;
+    }
+    if have {
+        out = buffer.push(heap, out, byte_of(10));
+    }
+    return out;
+}
+
+// The words an item quotes, one per line: runs of letters, digits, `_` and `-` between backticks, outside `<...>`, of two bytes or more, and not a
+// placeholder of capitals, digits and `_` only (`MODE`, `PATH`; a number such as `0755` is a word).
+pub fn done_when_words[&h, &t](heap: &!h Heap, item: &t [byte]) -> [heap] buffer.Buffer {
+    var out = buffer.empty(heap, 64);
+    var span = false;
+    var angle = 0;
+    var i = 0;
+    while i < len(item) {
+        let c = int_of(item[i]);
+        if c == 96 {
+            span = span == false;
+            angle = 0;
+            i = i + 1;
+        } else if span && c == 60 {
+            angle = angle + 1;
+            i = i + 1;
+        } else if span && c == 62 && angle > 0 {
+            angle = angle - 1;
+            i = i + 1;
+        } else if span && angle == 0 && dw_byte(c) {
+            var j = i;
+            var lower = false;
+            while j < len(item) && dw_byte(int_of(item[j])) {
+                if int_of(item[j]) >= 97 && int_of(item[j]) <= 122 || int_of(item[j]) == 45 {
+                    lower = true;
+                }
+                j = j + 1;
+            }
+            var caps = false;
+            var k = i;
+            while k < j {
+                if int_of(item[k]) >= 65 && int_of(item[k]) <= 90 {
+                    caps = true;
+                }
+                k = k + 1;
+            }
+            if j - i >= 2 && (lower || caps == false) {
+                out = buffer.append(heap, out, item[i..j]);
+                out = buffer.push(heap, out, byte_of(10));
+            }
+            i = j;
+        } else {
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
+// Does `word` stand in `text` as a whole word (any case, no letter, digit, `_` or `-` next to it), outside comment lines (`//` or `#` first)?
+pub fn done_when_shown[&t, &w](text: &t [byte], word: &w [byte]) -> [] bool {
+    var i = 0;
+    while i < len(text) {
+        let e = line_end(text, i);
+        let ln = text[i..e];
+        let r = ln[dw_indent(ln)..len(ln)];
+        let comment = len(r) > 0 && int_of(r[0]) == 35 || len(r) > 1 && int_of(r[0]) == 47 && int_of(r[1]) == 47;
+        if comment == false {
+            var p = 0;
+            while p + len(word) <= len(ln) {
+                var same = p == 0 || dw_byte(int_of(ln[p - 1])) == false;
+                var k = 0;
+                while same && k < len(word) {
+                    same = dw_lower(int_of(ln[p + k])) == dw_lower(int_of(word[k]));
+                    k = k + 1;
+                }
+                if same && (p + len(word) == len(ln) || dw_byte(int_of(ln[p + len(word)])) == false) {
+                    return true;
+                }
+                p = p + 1;
+            }
+        }
+        i = e + 1;
+    }
+    return false;
+}
+
+// Does the request have a "Done when" item that quotes a word (the rule has something to ask)?
+pub fn done_when_asks[&h, &q](heap: &!h Heap, request: &q [byte]) -> [heap] bool {
+    let items = done_when_items(heap, request);
+    var any = false;
+    borrow items as &ir in {
+        let ws = done_when_words(heap, buffer.bytes(ir));
+        borrow ws as &wr in {
+            any = len(buffer.bytes(wr)) > 0;
+        }
+        buffer.drop(heap, ws);
+    }
+    buffer.drop(heap, items);
+    return any;
+}
+
+// The detail of `done-when-not-tested`: each "Done when" item of `request` some quoted word of which `text` (the tests a change adds or changes)
+// does not show, with those words; empty when every item is shown.
+pub fn done_when_missing[&h, &q, &t](heap: &!h Heap, request: &q [byte], text: &t [byte]) -> [heap] buffer.Buffer {
+    var parts = buffer.empty(heap, 128);
+    let items = done_when_items(heap, request);
+    borrow items as &ir in {
+        let all = buffer.bytes(ir);
+        var n = 0;
+        var p = 0;
+        while p < len(all) {
+            let e = line_end(all, p);
+            let item = all[p..e];
+            n = n + 1;
+            let ws = done_when_words(heap, item);
+            var missed = 0;
+            borrow ws as &wr in {
+                let words = buffer.bytes(wr);
+                var q = 0;
+                while q < len(words) {
+                    let f = line_end(words, q);
+                    if done_when_shown(text, words[q..f]) == false {
+                        if missed == 0 {
+                            parts = buffer.append(heap, parts, "item ");
+                            parts = buffer.push_nat(heap, parts, n);
+                            parts = buffer.append(heap, parts, " (");
+                            if len(item) > 160 {
+                                parts = buffer.append(heap, parts, item[0..160]);
+                                parts = buffer.append(heap, parts, " ...");
+                            } else {
+                                parts = buffer.append(heap, parts, item);
+                            }
+                            parts = buffer.append(heap, parts, "): the tests never use `");
+                        } else {
+                            parts = buffer.append(heap, parts, "`, `");
+                        }
+                        parts = buffer.append(heap, parts, words[q..f]);
+                        missed = missed + 1;
+                    }
+                    q = f + 1;
+                }
+            }
+            buffer.drop(heap, ws);
+            if missed > 0 {
+                parts = buffer.append(heap, parts, "`; ");
+            }
+            p = e + 1;
+        }
+    }
+    buffer.drop(heap, items);
+    var out = buffer.empty(heap, 16);
+    borrow parts as &pr in {
+        if len(buffer.bytes(pr)) > 0 {
+            out = buffer.append(heap, out, "the tests this change adds or changes do not show the request's \"Done when\": ");
+            out = buffer.append(heap, out, buffer.bytes(pr));
+            out = buffer.append(heap, out, "a test must run or call what each item quotes, the way the item says; a test of a helper, or of something next to what the item asks, does not show it");
+        }
+    }
+    buffer.drop(heap, parts);
+    return out;
+}

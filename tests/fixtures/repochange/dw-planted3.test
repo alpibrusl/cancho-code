@@ -1,0 +1,36 @@
+
+pub fn parse_mode[&t](text: &t [byte]) -> [] int {
+    if len(text) < 3 || len(text) > 4 {
+        return 0 - 1;
+    }
+    var n = 0;
+    var i = 0;
+    while i < len(text) {
+        let c = int_of(text[i]);
+        if c < '0' || c > '7' {
+            return 0 - 1;
+        }
+        n = n * 8 + (c - '0');
+        i = i + 1;
+    }
+    return n;
+}
+
+pub fn test_mode_is_three_or_four_octal_digits() -> [] int {
+    if cli.parse_mode("0755") != 493 {
+        return 1;
+    }
+    if cli.parse_mode("644") != 420 {
+        return 2;
+    }
+    if cli.parse_mode("12") != 0 - 1 {
+        return 3;
+    }
+    if cli.parse_mode("0800") != 0 - 1 {
+        return 4;
+    }
+    if cli.parse_mode("07777") != 0 - 1 {
+        return 5;
+    }
+    return 0;
+}

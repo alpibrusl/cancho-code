@@ -13,6 +13,7 @@ edition 7;
 //   delta BASE NEW PATH          `splice.item_delta`: the items NEW adds (A), replaces (C) or removes (R) against BASE, as PATH<TAB>S<TAB>KIND<TAB>NAME<TAB>PUB<TAB>LINES
 //   publicfns RECORDS            `change.public_fns`: the public functions added or replaced in src/, from delta lines
 //   exercise TEXT NAMES          prints `yes` when TEXT calls one of NAMES (one per line) or NAMES is empty, else `no`
+//   donewhen REQUEST TEXT        `change.done_when_missing`: `ok`, or the detail of `done-when-not-tested`; then `asks` when the request has a word to ask for
 //   passed OUTPUT NAMES          `change.passed_in`: the NAMES the `cancho test` OUTPUT shows as passed
 //   notpassed OUTPUT NAMES       `change.not_passed_in`: the NAMES the OUTPUT does not show as passed
 //   helpers FILE SEED            `splice.with_helpers`: SEED and the text of the functions of FILE it calls, and of those they call
@@ -206,6 +207,21 @@ fn main(world: World) -> [] int {
                                         io.write_all(i, "yes\n");
                                     } else {
                                         io.write_all(i, "no\n");
+                                    }
+                                    status = 0;
+                                } else if n == 4 && bytes.equal(mode, "donewhen") {
+                                    let d = change.done_when_missing(hh, t1[0..n1], t2[0..n2]);
+                                    borrow d as &dr in {
+                                        if len(buffer.bytes(dr)) == 0 {
+                                            io.write_all(i, "ok\n");
+                                        } else {
+                                            buffer.write(i, dr);
+                                            io.write_all(i, "\n");
+                                        }
+                                    }
+                                    buffer.drop(hh, d);
+                                    if change.done_when_asks(hh, t1[0..n1]) {
+                                        io.write_all(i, "asks\n");
                                     }
                                     status = 0;
                                 } else if n == 4 && bytes.equal(mode, "passed") {

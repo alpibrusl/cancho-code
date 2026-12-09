@@ -433,6 +433,9 @@ fn task_text[&h, &k, &r, &o, &sd, &sc, &ts](heap: &!h Heap, kind: &k [byte], req
             b = buffer.append(heap, b, "Every test function you add or change must FAIL on the code as it is now (the command runs them against it) and pass with your fix: use inputs on which the buggy code gives the wrong answer.\n");
         } else {
             b = buffer.append(heap, b, "The tests you add or change must call the public function(s) you add or replace.\n");
+            if change.done_when_asks(heap, request) {
+                b = buffer.append(heap, b, "The request's \"Done when\" items are checked: for each item, the tests you add or change must run or call what it quotes between backticks, the way it says (they must use every word it quotes there); a test of a helper, or of something next to what the item asks, is refused.\n");
+            }
         }
     }
     b = buffer.append(heap, b, "A test the request writes out is its writer's proposal, and no one has run it. If such a test fails because the test is wrong (it asserts what the request does not mean), correct the test so that it checks what the request means, and keep the change the request asks for.\n");
@@ -929,7 +932,7 @@ fn script_run[&h, &x, &c, &w, &k, &q](heap: &!h Heap, exec: &x Exec(""), clock: 
 }
 
 // The gate on a tree the envelope was written into and `cancho fmt` has run on: the refusals as `[CHANGE_ERROR]` lines (empty: it passes).
-fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, fs: &z Fs(""), wd: &w [byte], checker: &k [byte], kind: &p [byte], written: &q [byte], constraints: &o [byte], test_ms: int) -> [heap, exec(""), clock, poll, fs_read("")] buffer.Buffer {
+fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o, &rq](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, fs: &z Fs(""), wd: &w [byte], checker: &k [byte], kind: &p [byte], written: &q [byte], constraints: &o [byte], test_ms: int, request: &rq [byte]) -> [heap, exec(""), clock, poll, fs_read("")] buffer.Buffer {
     var rep = buffer.empty(heap, 128);
     var tests_added = 0;
     var records = buffer.empty(heap, 64);
@@ -938,6 +941,7 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
     var test_names = buffer.empty(heap, 32);
     var script_files = buffer.empty(heap, 32);
     var scripts_added = 0;
+    var script_text = buffer.empty(heap, 32);
     let sdir = script_line(heap, fs, wd, 0);
     var i = 0;
     while i < len(written) {
@@ -984,6 +988,7 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
                             if bok == false || bytes.equal(buffer.bytes(btr), buffer.bytes(ntr)) == false {
                                 tests_added = tests_added + 1;
                                 scripts_added = scripts_added + 1;
+                                script_text = buffer.append(heap, script_text, buffer.bytes(ntr));
                                 script_files = buffer.append(heap, script_files, path);
                                 script_files = buffer.push(heap, script_files, byte_of(10));
                             }
@@ -1120,6 +1125,7 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
         buffer.drop(heap, test_files);
         buffer.drop(heap, test_names);
         buffer.drop(heap, script_files);
+        buffer.drop(heap, script_text);
         return rep;
     }
     // the repo's own checks: fmt --check, then a project's `cancho build` and `cancho test`, or the tests of tests/*_test.cho against src/*.cho
@@ -1248,6 +1254,23 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
             buffer.drop(heap, pr);
         }
     }
+    // a feature's tests must use the words each "Done when" item of the request quotes (docs/done-when.md): asked only of a change that passes
+    // everything else, so that a build or a test that fails is what the next attempt is told (the evidence a claim of another repository needs)
+    if clean && bytes.equal(kind, "feature") {
+        borrow tests_text as &ttd in {
+            script_text = buffer.append(heap, script_text, buffer.bytes(ttd));
+        }
+        borrow script_text as &sxt in {
+            let dw = change.done_when_missing(heap, request, buffer.bytes(sxt));
+            borrow dw as &dwr in {
+                if len(buffer.bytes(dwr)) > 0 {
+                    rep = change.error_line(heap, rep, "done-when-not-tested", "tests/", buffer.bytes(dwr));
+                }
+            }
+            buffer.drop(heap, dw);
+        }
+    }
+    buffer.drop(heap, script_text);
     buffer.drop(heap, records);
     buffer.drop(heap, tests_text);
     buffer.drop(heap, test_files);
@@ -1256,7 +1279,7 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o](heap: &!h Heap, exec: &x Exec(""), c
 }
 
 // One attempt, after the agent answered: apply, format, gate. The answer: the refusals (empty: the tree passes).
-fn judge[&h, &x, &c, &z, &w, &k, &p, &o](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, fs: &z Fs(""), wd: &w [byte], checker: &k [byte], kind: &p [byte], constraints: &o [byte], max_files: int, max_bytes: int, test_ms: int) -> [heap, exec(""), clock, poll, fs_read(""), fs_write("")] buffer.Buffer {
+fn judge[&h, &x, &c, &z, &w, &k, &p, &o, &rq](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, fs: &z Fs(""), wd: &w [byte], checker: &k [byte], kind: &p [byte], constraints: &o [byte], max_files: int, max_bytes: int, test_ms: int, request: &rq [byte]) -> [heap, exec(""), clock, poll, fs_read(""), fs_write("")] buffer.Buffer {
     let bundle = cat3(heap, wd, "/bundle.txt", "");
     var rep = buffer.empty(heap, 16);
     var notes = buffer.empty(heap, 16);
@@ -1317,7 +1340,7 @@ fn judge[&h, &x, &c, &z, &w, &k, &p, &o](heap: &!h Heap, exec: &x Exec(""), cloc
                 buffer.drop(heap, f);
                 if fmt_ok {
                     borrow written as &wq2 in {
-                        let grep = gate(heap, exec, clock, fs, wd, checker, kind, buffer.bytes(wq2), constraints, test_ms);
+                        let grep = gate(heap, exec, clock, fs, wd, checker, kind, buffer.bytes(wq2), constraints, test_ms, request);
                         buffer.drop(heap, rep);
                         rep = grep;
                     }
@@ -1693,7 +1716,7 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                             say(heap, io, fs, buffer.bytes(lg), buffer.bytes(fbr));
                         }
                     } else if acode == 0 {
-                        var rep = judge(heap, exec, clock, fs, wd, checker, kind, constraints, max_files, max_bytes, test_ms);
+                        var rep = judge(heap, exec, clock, fs, wd, checker, kind, constraints, max_files, max_bytes, test_ms, request);
                         var passes = true;
                         borrow rep as &rq in {
                             passes = len(buffer.bytes(rq)) == 0;
