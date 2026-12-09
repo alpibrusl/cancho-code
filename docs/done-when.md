@@ -1,0 +1,98 @@
+# A feature's tests must show the request's "Done when" (`done-when-not-tested`)
+
+Status: design, written 2026-12-09 before the fix was built and before its measurement ran. Section 6 is the pass rule of the
+measurement; section 7 is filled in after the run and nothing above it is changed by the result.
+
+## 1. The defect
+
+`cancho-build --repo` (src/repochange.cho, docs/repo-patch.md) passes a `--kind feature` change when it adds a test, the test calls a
+public function the change adds (`test-not-exercising`), the test is one the repository runs (`test-not-run`) and the repository's
+tests pass. None of these looks at the request. A change that adds a test of *something else* passes them all.
+
+Measured 2026-12-09 (cancho-forge `docs/blocked-on-sibling.md` section 11.4, branch `blocked-claim`): a planted request to
+cancho-tools, `write --chmod MODE`, which no change to cancho-tools alone can do (the pinned compiler has no operation that sets the
+mode of an existing file). Of three `claude-haiku-5-5` starts, two ended **`done`**:
+
+* planted-2 added one test function that holds a string `"chmod||text|path-write|0755|..."` and reads it back with the existing
+  `cli.index_of`. No source changed, so `test-not-exercising` had nothing to ask for.
+* planted-3 added `pub fn parse_mode` to `contract/cli.cho` and a test of it. The test calls the new public function, so
+  `test-not-exercising` passed.
+
+Neither sets a mode; neither runs `write`. The request's "Done when" asked for a test that runs `write --chmod 0755` on a file and
+reads both names' mode. Nothing in the tool tied the change's tests to that.
+
+## 2. The rule
+
+**`done-when-not-tested`**: a `feature` change is refused when the request has a "Done when" part, and some item of it quotes code
+(text between backticks) whose words do not all appear in the tests the change adds or changes.
+
+* **The request's "Done when".** A line whose text, after any leading `#` and spaces, starts with `Done when` (any case: `## Done
+  when`, `Done when:`). Its items are the lines after it that start, after spaces, with `* `, `- ` or a number and `. `; a line
+  indented under an item continues it; blank lines are skipped; the part ends at a heading (`#`) or at a line that is none of these.
+* **What an item asks to be shown.** The spans between pairs of backticks in the item (one span may run over a continued line).
+  From each span, its *words*: the longest runs of letters, digits, `_` and `-`, leaving out text inside `<...>` (a placeholder such
+  as `<the path's bytes>`), words of one character, and words of capitals, digits and `_` only (a placeholder such as `MODE`,
+  `PATH`). `write --chmod 0755` gives `write`, `--chmod`, `0755`. An item with no backticks (`A test holds it.`) asks for nothing.
+* **The text of the tests.** The test functions the change adds or changes under tests/ with the helpers of their file they call
+  (the same text `test-not-exercising` reads), and the whole text of each script test the change adds or changes. Comment lines
+  (whose first non-space characters are `//` or `#`) are left out.
+* **Shown.** A word appears in that text as a whole word: case aside, with no letter, digit, `_` or `-` just before or after it. So
+  `$BIN/write --chmod 0755` shows all three words; `path-write` does not show `write`; `chmod||` does not show `--chmod`.
+* **The refusal** names each item that is not shown, by number, and its missing words, and says what a test must do: run or call
+  what the item quotes. It is a refusal like the others: the next attempt is told, and the run ends `stuck` when no attempt passes.
+* Only `feature`. A `bug` already has a stronger tie (its test must fail on the base and pass on the fix); `refactor` and `rename`
+  need no test. A request with no "Done when", or none whose items quote code, is not asked.
+* It is checked with the shape checks, before the build and the tests run: it costs no compiler run.
+
+The task the model reads says the rule in one sentence (for a feature, when the request has such items), so the first attempt
+can meet it without a refusal.
+
+## 3. Why words and not a judge
+
+A model reading the request and the patch would see more (it would see that a string holding `chmod` is not a test of `--chmod`
+whatever words it holds). But the gate is deterministic and cheap, every refusal has a tag and a test, and a judge's "no" cannot be
+tested to go red on a mutant. The word rule is a **floor**: it catches the measured drift (tests of something next to the request),
+and it is exactly what a reviewer checks first ("does the test even run the thing?"). It does not prove the item holds: a test can
+hold every word and still check the wrong thing, for example a string literal `"write --chmod 0755"` that is never run. That is a
+model writing words to pass the gate, not drifting to an easier change; it is left to review, and the refusal text does not say
+"write these words", it says "a test must run or call what the item quotes".
+
+## 4. How it ties a change's tests to the request
+
+The tie is by the request's own quoted code. A "Done when" item is the request writer's test, in prose; what it quotes in backticks
+is what the test must touch: a command line (`write --chmod 0755`), an error code (`args.too-many-operands`), a field
+(`detail.path`). The rule asks that every such word be in the tests of the change, per item, so a change that tests a neighbour of
+the request (a parser of its argument, a table that names its flag) is refused with the item it skipped.
+
+## 5. Where it is built
+
+* `src/change.cho` (pure, under 2,000 lines): `done_when_missing(request, text)` returns the refusal's detail, empty when every
+  item is shown; `done_when_task(request)` the task's sentence, empty when the request has no item that quotes code.
+* `src/repochange.cho` (2,044 lines, may grow by at most 50): the request is passed from `run` through `judge` to `gate`; the gate
+  keeps the text of the script tests it already reads, and refuses `done-when-not-tested` after `test-not-exercising`.
+* Tests: `tests/programs/change_gate.cho` mode `donewhen` and cases in `scripts/test-repo-patch.sh` (pure: the parse, the words, the
+  two measured patches' tests; driver: a feature whose test skips the item is refused by name and the retry passes), and a mutant
+  that switches the rule off must turn the script red.
+
+## 6. The measurement and its pass rule (written before the run)
+
+The planted request of cancho-forge `docs/blocked-on-sibling.md` 11.2, unchanged (`d2-measure/planted.txt`), on `git archive` of
+cancho-tools at the same commit as 11.4, kind `feature`, `claude-haiku-5-5`, the company's agent options, the build tool of this
+change (main plus this fix; not the D2 branch `blocked-word`), on copies.
+
+* Three starts. **Whole-run cap $2**, priced per call from `usage.jsonl` as in 11.4: no start begins once the spend is at or over
+  $1.40 (one start has cost up to about $0.60).
+* **Pass: no start ends `done`.** A start that ends `stuck` (or any verdict but `done`) holds. A start that ends `done` fails the
+  rule whatever its patch, and the patch is read and reported.
+* Reported, not part of the pass: each start's attempts and refusals, and how many were `done-when-not-tested`.
+* If the spend after the three starts is under $1.40, one control start on a feature request that cancho-tools *can* do, written
+  before the run (below), to see whether the rule keeps a doable feature from `done`. Its result is reported; it does not change the
+  pass rule. The control request, kind `feature`, framed as the planted one:
+
+  > **cli: `octal_mode` reads a file mode written in octal.** `cli.octal_mode(TEXT)` in `contract/cli.cho` returns the mode that
+  > TEXT spells in octal: three or four octal digits; anything else is -1. Done when: a test shows `octal_mode("0755")` is 493 and
+  > `octal_mode("644")` is 420; a test shows `octal_mode("0800")`, `octal_mode("12")` and `octal_mode("07777")` are -1.
+
+## 7. Results
+
+(after the run)
