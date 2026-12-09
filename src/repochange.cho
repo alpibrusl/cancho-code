@@ -1711,7 +1711,7 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                             say(heap, io, fs, buffer.bytes(lg), buffer.bytes(l2r));
                         }
                         buffer.drop(heap, feedback);
-                        feedback = change.error_line(heap, buffer.empty(heap, 64), claim_tag, "-", change.blocked_detail(claim_tag));
+                        feedback = change.error_line(heap, buffer.empty(heap, 64), claim_tag, "-", blocked.detail(claim_tag));
                         borrow feedback as &fbr in {
                             say(heap, io, fs, buffer.bytes(lg), buffer.bytes(fbr));
                         }

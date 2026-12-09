@@ -8,6 +8,7 @@ module blocked;
 
 import change;
 import std.buffer;
+import std.bytes;
 
 fn cat2[&h, &a, &b](heap: &!h Heap, x: &a [byte], y: &b [byte]) -> [heap] buffer.Buffer {
     return buffer.append(heap, buffer.append(heap, buffer.empty(heap, len(x) + len(y) + 8), x), y);
@@ -29,8 +30,67 @@ fn slurp[&h, &f, &p](heap: &!h Heap, fs: &f Fs(""), path: &p [byte]) -> [heap, f
     return (out, ok);
 }
 
+// The name `[package]` gives in a `cancho.toml` (`name = "X"`, the first `name` line of that table): (start, end) of X, or (-1, -1) when there
+// is none. A line-by-line reading, enough for the line the tool's own repositories write; anything else is "no name", and no claim is refused for it.
+pub fn package_name[&t](toml: &t [byte]) -> [] (int, int) {
+    var i = 0;
+    var inpkg = false;
+    while i < len(toml) {
+        var e = i;
+        while e < len(toml) && int_of(toml[e]) != 10 {
+            e = e + 1;
+        }
+        var a = i;
+        while a < e && (int_of(toml[a]) == 32 || int_of(toml[a]) == 9) {
+            a = a + 1;
+        }
+        if a < e && int_of(toml[a]) == 91 {
+            inpkg = e - a >= 9 && bytes.equal(toml[a..a + 9], "[package]");
+        } else if inpkg && e - a > 4 && bytes.equal(toml[a..a + 4], "name") {
+            var k = a + 4;
+            while k < e && (int_of(toml[k]) == 32 || int_of(toml[k]) == 9) {
+                k = k + 1;
+            }
+            if k < e && int_of(toml[k]) == 61 {
+                k = k + 1;
+                while k < e && (int_of(toml[k]) == 32 || int_of(toml[k]) == 9) {
+                    k = k + 1;
+                }
+                if k < e && int_of(toml[k]) == 34 {
+                    var q = k + 1;
+                    while q < e && int_of(toml[q]) != 34 {
+                        q = q + 1;
+                    }
+                    if q < e {
+                        return (k + 1, q);
+                    }
+                }
+            }
+            return (0 - 1, 0 - 1);
+        }
+        i = e + 1;
+    }
+    return (0 - 1, 0 - 1);
+}
+
+// Does the claim in `env` name the repository being changed, whose `cancho.toml` is `toml`? (`blocked-self`.)
+pub fn names_self[&e, &t](env: &e [byte], toml: &t [byte]) -> [] bool {
+    let (a, z, ts, tz, bs, bz) = change.blocked_parts(env);
+    let (pa, pz) = package_name(toml);
+    return pa >= 0 && z > a && bytes.equal(env[a..z], toml[pa..pz]);
+}
+
+// What a refused claim tells the next attempt: `blocked-self` here, the others as src/change.cho says.
+pub fn detail(tag: &static [byte]) -> [] &static [byte] {
+    if bytes.equal(tag, "blocked-self") {
+        return "a claim names another repository, one this change cannot touch; the name given is this repository's own (its cancho.toml), so the fault is one this change must fix";
+    }
+    return change.blocked_detail(tag);
+}
+
 // A claim in this attempt's answer (`=== BLOCKED`, docs/repo-patch.md "Blocked on another repository"): (0, "") when there is none; (1, "") when it is
-// taken, `WORKDIR/blocked.md` written; (2, tag) when it is refused. `evidence` is the feedback of the last attempt refused with build-failed or
+// taken, `WORKDIR/blocked.md` written; (2, tag) when it is refused. A claim naming the repository being changed (`WORKDIR/base/cancho.toml`'s
+// `[package]` name) is `blocked-self`, before the evidence rule: no failed build makes it true. `evidence` is the feedback of the last attempt refused with build-failed or
 // tests-failed, empty when there was none.
 pub fn claim_of[&h, &z, &w, &v](heap: &!h Heap, fs: &z Fs(""), wd: &w [byte], attempt: int, evidence: &v [byte]) -> [heap, fs_read(""), fs_write("")] (int, &static [byte]) {
     let bundle = cat2(heap, wd, "/bundle.txt");
@@ -41,6 +101,19 @@ pub fn claim_of[&h, &z, &w, &v](heap: &!h Heap, fs: &z Fs(""), wd: &w [byte], at
         borrow env as &er in {
             if ok && change.blocked_count(buffer.bytes(er)) > 0 {
                 tag = change.blocked_problem(buffer.bytes(er), len(evidence) > 0);
+                if len(tag) == 0 || bytes.equal(tag, "blocked-without-evidence") {
+                    let tp = cat2(heap, wd, "/base/cancho.toml");
+                    borrow tp as &tq in {
+                        let (toml, tok) = slurp(heap, fs, buffer.bytes(tq));
+                        borrow toml as &tr in {
+                            if tok && names_self(buffer.bytes(er), buffer.bytes(tr)) {
+                                tag = "blocked-self";
+                            }
+                        }
+                        buffer.drop(heap, toml);
+                    }
+                    buffer.drop(heap, tp);
+                }
                 if len(tag) == 0 {
                     let rec = change.blocked_record(heap, buffer.bytes(er), attempt, evidence);
                     let out = cat2(heap, wd, "/blocked.md");
