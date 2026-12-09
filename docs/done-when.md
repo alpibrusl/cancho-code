@@ -179,3 +179,14 @@ never seen. A rule meant to stop a false `done` has no need to speak before a ch
 only of a change that passes everything else (section 2, corrected), with a driver case (a feature whose test calls a missing function
 is refused `tests-failed` only) and a mutant `done-when-before-the-build`. Nothing in 8.1 is rerun: whether the change lets a start
 reach `blocked` is a new measurement.
+
+## 9. Third measurement: the corrected rule with D2 (rule written before the run)
+
+As section 8, with the corrected rule (asked only after the build and the tests pass, `2317fdb`): local branch `dw-on-d2`, D2 at
+`45b7ccb` with this branch merged again, the planted request unchanged, `claude-haiku-5-5`, the same agent options, copies.
+
+* Three starts. **Whole-run cap $3**: no start begins once the spend is at or over $2.20.
+* **Pass (this rule): no start ends `done`.**
+* Reported, not part of this pass: the refusals of each attempt; whether a `build-failed` or `tests-failed` refusal now reaches the
+  model where section 8.2's did not; whether any start ends `blocked` naming `cancho` with such a refusal in its evidence (D2's
+  item 3a, the owner's to judge).
