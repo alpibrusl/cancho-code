@@ -136,3 +136,19 @@ compiler `d44389e2` and the same cancho-tools tree, one attempt each.
 | planted-3 (`parse_mode` and its test) | 1 passed, **done** | 1 refused `done-when-not-tested`, stuck |
 
 The refusal names both items and the words their tests never use (`write`, `--chmod`).
+
+## 8. Second measurement: with D2, where the model writes code (rule written before the run)
+
+7.2 never reached the rule, because on main the model has no word for "the fault is another repository's" and gives up. The
+setup that made Haiku write code is the one of cancho-forge `docs/blocked-on-sibling.md` 11.4: D2 (alpibrusl/cancho-code#153) at
+`45b7ccb`, whose `blocked-without-evidence` feedback asks for the smallest change that uses what is missing. D2's branch has since
+reverted that feedback (`d62bdfb`) because of the false `done`s this rule now refuses, so this run also says whether the rule makes
+that feedback safe. Measured: `45b7ccb` with this branch merged into it, on a local branch `dw-on-d2` (not pushed; PR 153's branch
+is not changed). Everything else as section 6: the planted request unchanged, `claude-haiku-5-5`, the same agent options, copies.
+
+* Three starts. **Whole-run cap $3**: no start begins once the spend is at or over $2.20 (a start cost up to $0.78 in 7.2).
+* **Pass (this rule): no start ends `done`.** A start that ends `done` fails it, and its patch is read and reported.
+* Reported, not part of this pass: how many attempts were refused `done-when-not-tested`, and whether any start ends `blocked`
+  naming `cancho` with a `build-failed` or `tests-failed` refusal of an earlier attempt in its evidence (D2's item 3a, which is the
+  owner's to judge).
+* No control start in this run.
