@@ -16,7 +16,7 @@ It works on a **copy** of `DIR`. It never writes `DIR`, never runs `git` (there 
 | `--checker`, `--work` | the compiler (absolute) and the work directory (created; it may not contain `DIR` nor be inside it) |
 | `--agent`, `--provider`, `--model` | as for `build`: the agent command, with no default provider and no default model. The agent is run as `AGENT --provider P --model M --usage-log WORKDIR/usage.jsonl --output change WORKDIR/bundle.txt` |
 | `--constraints FILE` | optional, absolute: a small closed file of bounds on the *shape* of the change, enforced by the command ([below](#constraints-on-the-shape-of-a-change)). A line it does not know is a usage error (exit 2) |
-| `--attempts N` (4), `--agent-seconds N` (300), `--test-seconds N` (300) | the attempt ceiling, the cap on one agent turn, the cap on one `cancho test` |
+| `--attempts N` (4), `--agent-seconds N` (900), `--test-seconds N` (300) | the attempt ceiling, the cap on one agent turn (all the calls the agent makes for one attempt), the cap on one `cancho test` |
 | `--max-files N` (8, at most 64), `--max-bytes N` (65536, at most 1000000) | the bounds on a change: sections (files) and bytes of the reply |
 | `--max-bundle N` (400000, at most 1000000) | how many bytes the model is shown. A repository over it is shown as a selection ([below](#a-selection)) |
 | `--script-tests FILE` | the repository also proves things with scripts: the directory, the command and the scripts always shown ([below](#script-tests)) |
@@ -108,7 +108,7 @@ A file shown only as signatures or first lines is not in it. When the selection 
 
 Each attempt starts from a fresh copy of the base (`WORKDIR/tree`), so a retry never builds on a half-applied answer:
 
-1. the agent answers; its exit code decides: 0 go on, 10/11/12 it gave up (`agent-gave-up`, the attempt is lost, the next one is told), anything else (or a timeout) is `provider_error`, exit 4;
+1. the agent answers; its exit code decides: 0 go on, 10/11/12 it gave up (`agent-gave-up`, the attempt is lost, the next one is told), anything else is `provider_error`, exit 4. An agent that runs past `--agent-seconds` ends the run the same way (the verdict is `provider_error`, exit 4: a caller that reads the verdict reads what it did), but the attempt's line says `agent-timeout` and a `[CHANGE_ERROR]<TAB>agent-timeout` line says how many seconds the wait was. *(Added 2026-12-04. Until then a time limit was printed as `provider_error` with nothing else. Measured through cancho-forge's feature pipeline, section 14: an attempt whose agent asked the model three times, because two replies were cut off at the output bound, took 311 seconds against a wait of 300; the third reply, a whole program, arrived eleven seconds after the verdict, and the log said the provider had failed, which it had not. The default wait went from 300 to 900 with this: three calls of the longest measured, 128 seconds, and room. 900 is a choice. **Not done:** the agent's process is not stopped when the wait ends; it goes on to its reply, which is paid for and thrown away.)*;
 2. **bounds** on the envelope, all reported together: no section (`envelope-empty`), more than `--max-files` (`too-many-files`), more than `--max-bytes` (`change-too-large`), a path that may not be written, the same path twice (`path-duplicate`). A path may be written only if it is relative, made of letters, digits and `_ - . /`, has no empty, `.`, `..` or hidden component (so no `.git`), lies under `src/` or `tests/` and ends in `.cho` (or is a [script test](#script-tests)): `path-absolute`, `path-dotdot`, `path-git`, `path-component`, `path-chars`, `path-length`, `path-outside`. Links cannot lead out: the repository is refused if it has one in `src/` or `tests/`, and a path is written only under those two directories. A path with a file where a directory is needed is `path-conflict`. **Nothing is written when one of these fails**;
 3. the sections are applied to the tree (`splice`/`remove_items`; errors as above);
 4. **`cancho fmt` runs on every file written** (the compiler's own formatter, nothing hand-rolled). A file `fmt` cannot read is `fmt-failed`, with its words;
@@ -252,7 +252,7 @@ The last line is `[CHANGE_VERDICT]<TAB>done|stuck|provider_error`; with `done`, 
 | 0 | `done`: the patch is written; or `unchanged` (`--allow-unchanged yes`): the tree is the base and the patch is empty; or `selected` (`--select-only yes`) |
 | 1 | `stuck`: every attempt refused |
 | 2 | usage, or a repository that cannot be used or shown (`repo-invalid`, `repo-copy`, `repo-bundle`, `bundle-too-large`, `selection-failed`, `selection-empty`, `select-from-missing`, `select-from-too-large`); nothing was run |
-| 4 | `provider_error`: the agent could not be reached |
+| 4 | `provider_error`: the agent could not be reached, or did not finish in `--agent-seconds` (the attempt's line then says `agent-timeout`) |
 
 `WORKDIR/`: `base/` (the pristine copy), `tree/` (the last attempt's, the changed tree when `done`), `change.patch`, `bundle.src` (what the model is shown; with a selection also `bundle.all`, `bundle.hidden` and `edges.json`), `bundle.files` (what of it is shown in full, [above](#what-a-selection-showed-workdirbundlefiles)), `bundle.txt` and its `.task` and `.feedback`, `agent.log` (the agent's standard error), `usage.jsonl`, `run.log`.
 

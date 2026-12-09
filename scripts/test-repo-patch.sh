@@ -16,7 +16,7 @@
 #              rename; a changed test function counts
 #   bounds     more files than allowed, more bytes than allowed, an absolute path, `..`, `.git`, a file outside src/ and tests/, the same file twice: each
 #              refused by its tag, nothing written outside the work directory
-#   agent      the agent gives up (exit 11) and is asked again; the agent cannot be reached (exit 7): provider_error, exit 4
+#   agent      the agent gives up (exit 11) and is asked again; the agent cannot be reached (exit 7): provider_error, exit 4; the agent runs past --agent-seconds: agent-timeout on the attempt's line, with the seconds
 #   usage      a repository with a link in src/, no src/, a work directory inside the repository, a relative path, an unknown kind, a missing option: exit 2,
 #              nothing run
 #   selection  a repository over --max-bundle: what the request names and what is one step from it shown in full, the rest as signatures; a change to
@@ -230,6 +230,8 @@ M = [
  ("long-crossing-allowed", "repochange.cho", "    if was <= 2000 {\n        return true;\n    }", "    if was <= 2000 {\n        return now - was > 50;\n    }"),
  ("long-limit-moved", "repochange.cho", "    if now <= 2000 || now <= was {", "    if now <= 1999 || now <= was {"),
  ("long-had-not-said", "repochange.cho", "                            if bl > 2000 {", "                            if false {"),
+ ("timeout-not-told-apart", "repochange.cho", "buffer.bytes(raq), \"\", 4096, agent_ms, 0 - 2);", "buffer.bytes(raq), \"\", 4096, agent_ms, 0 - 1);"),
+ ("timeout-seconds-wrong", "repochange.cho", "te = buffer.push_nat(heap, te, agent_ms / 1000);", "te = buffer.push_nat(heap, te, agent_ms);"),
  ("text-edges-of-src-only", "textedges.cho", 'bytes.starts_with(t[i..e], "=== FILE ") && bytes.starts_with(t[i..e], "=== FILE tests/") == false', 'bytes.starts_with(t[i..e], "=== FILE src/")'),
 ]
 for name, fn, old, new in M:
@@ -1128,6 +1130,12 @@ has "gave up: the retry is told" "$(cat "$rc/feedback.2")" "agent-gave-up"
 rp=$(newrepo); rc=$(newrc); w="$d/w-away"; echo 7 > "$rc/exit.1"
 out=$(run "$rp" "$rc" "$w" feature); r=$?
 expect "away: provider_error, exit 4" "$r$(verdict "$out")" "4provider_error"
+# the agent runs past --agent-seconds: said as a time limit with the seconds, not as an agent that could not be reached; the verdict and exit code as before
+rp=$(newrepo); rc=$(newrc); w="$d/w-slow"; echo 8 > "$rc/sleep.1"; printf '%s\n' "$QUARTER" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" feature --agent-seconds 2); r=$?
+expect "slow: agent-timeout on the attempt, provider_error, exit 4" "$r$(attempts "$out")$(verdict "$out")" "41:agent-timeoutprovider_error"
+expect "slow: the seconds are said" "$(printf '%s\n' "$out" | grep -c 'agent-timeout.*did not finish in 2 seconds (--agent-seconds)')" 1
+expect "away: not said to be a time limit" "$(attempts "$(cat "$d/w-away/run.log")")" "1:provider_error"
 
 # usage
 usage() { # <name> <repo> <extra args...>
