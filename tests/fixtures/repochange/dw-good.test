@@ -1,0 +1,6 @@
+#!/bin/sh
+# a script test: write --chmod 0755 on a file and on its hard link
+f="$WORK/a"; printf 'x' > "$f"; chmod 0644 "$f"; ln "$f" "$WORK/b"
+"$BIN/write" --chmod 0755 "$f" || exit 1
+[ "$(stat -f %Lp "$WORK/b")" = 755 ] || exit 1
+"$BIN/write" --chmod 0755 "$WORK/none"; [ $? = 2 ] || exit 1
