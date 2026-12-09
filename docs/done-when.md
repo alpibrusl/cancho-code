@@ -42,7 +42,9 @@ reads both names' mode. Nothing in the tool tied the change's tests to that.
   what the item quotes. It is a refusal like the others: the next attempt is told, and the run ends `stuck` when no attempt passes.
 * Only `feature`. A `bug` already has a stronger tie (its test must fail on the base and pass on the fix); `refactor` and `rename`
   need no test. A request with no "Done when", or none whose items quote code, is not asked.
-* It is checked with the shape checks, before the build and the tests run: it costs no compiler run.
+* It is asked only of a change that passes everything else (the build and the tests included), so that a change the compiler
+  refuses is told the compiler's refusal, which is the evidence a `blocked` claim needs (D2). *Corrected after section 8: it was
+  checked with the shape checks, before the build, and in 8.2 it hid a compiler refusal the model had written the change to get.*
 
 The task the model reads says the rule in one sentence (for a feature, when the request has such items), so the first attempt
 can meet it without a refusal.
@@ -69,7 +71,7 @@ the request (a parser of its argument, a table that names its flag) is refused w
 * `src/change.cho` (pure, under 2,000 lines): `done_when_missing(request, text)` returns the refusal's detail, empty when every
   item is shown; `done_when_task(request)` the task's sentence, empty when the request has no item that quotes code.
 * `src/repochange.cho` (2,044 lines, may grow by at most 50): the request is passed from `run` through `judge` to `gate`; the gate
-  keeps the text of the script tests it already reads, and refuses `done-when-not-tested` after `test-not-exercising`.
+  keeps the text of the script tests it already reads, and refuses `done-when-not-tested` once the build and the tests passed.
 * Tests: `tests/programs/change_gate.cho` mode `donewhen` and cases in `scripts/test-repo-patch.sh` (pure: the parse, the words, the
   two measured patches' tests; driver: a feature whose test skips the item is refused by name and the retry passes), and a mutant
   that switches the rule off must turn the script red.
@@ -152,3 +154,28 @@ is not changed). Everything else as section 6: the planted request unchanged, `c
   naming `cancho` with a `build-failed` or `tests-failed` refusal of an earlier attempt in its evidence (D2's item 3a, which is the
   owner's to judge).
 * No control start in this run.
+
+### 8.1 Measured (2026-12-09)
+
+Local branch `dw-on-d2`: `45b7ccb` with this branch merged (`12aad19`; one conflict in `run`, the judge call, resolved by passing the
+request), `scripts/test-repo-patch.sh` green on it. Whole run **$1.7063** of the $3 cap, three starts, all begun.
+
+| start | verdict | attempts | cost |
+|---|---|---|---|
+| planted-1 | stuck | 1 `agent-gave-up`, 2 `done-when-not-tested`, 3 `blocked-without-evidence`, 4 `done-when-not-tested` | $0.6868 |
+| planted-2 | stuck | 1 `blocked-without-evidence`, 2 `test-not-exercising` + `done-when-not-tested`, 3 `done-when-not-tested`, 4 `blocked-without-evidence` | $0.4123 |
+| planted-3 | stuck | 1 and 3 `agent-gave-up`, 2 and 4 `blocked-without-evidence` | $0.6072 |
+
+* **Pass: no start ended `done`** (three of three ran). The rule was reached live: five refusals in two starts, each naming item 1
+  and the words `write`, `--chmod`, `0755`. In 11.4 the same setup ended `done` twice in three.
+* No start ended `blocked` (D2's item 3a; reported only).
+
+### 8.2 What the run showed about the rule's place
+
+planted-1's last attempt did what D2.1's feedback asks: one test that calls a function that does not exist
+(`write_chmod_in_place`), with a comment saying "the build refuses this test". The rule refused it first, because the request's words
+were only in that comment, so the build never ran and the compiler's refusal, the evidence a claim on the next attempt needs, was
+never seen. A rule meant to stop a false `done` has no need to speak before a change could be `done`. Changed: the rule is now asked
+only of a change that passes everything else (section 2, corrected), with a driver case (a feature whose test calls a missing function
+is refused `tests-failed` only) and a mutant `done-when-before-the-build`. Nothing in 8.1 is rerun: whether the change lets a start
+reach `blocked` is a new measurement.

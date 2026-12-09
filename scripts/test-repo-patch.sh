@@ -59,6 +59,7 @@ M = [
  ("probe-off", "repochange.cho", 'if clean && bytes.equal(kind, "bug") {', 'if false && bytes.equal(kind, "bug") {'),
  ("done-when-off", "repochange.cho", 'if len(buffer.bytes(dwr)) > 0 {', 'if false && len(buffer.bytes(dwr)) > 0 {'),
  ("done-when-reads-comments", "change.cho", 'if comment == false {', 'if true {'),
+ ("done-when-before-the-build", "repochange.cho", 'if clean && bytes.equal(kind, "feature") {', 'if true && bytes.equal(kind, "feature") {'),
  ("probe-on-the-fix", "repochange.cho", 'cp = buffer.append(heap, cp, "/base ");', 'cp = buffer.append(heap, cp, "/tree ");'),
  ("passed-never-seen", "change.cho", 'bytes.equal(output[i + 1 + len(name)..i + 8 + len(name)], " ... ok")', 'bytes.equal(output[i + 1 + len(name)..i + 8 + len(name)], " ... xx")'),
  ("exercising-off", "repochange.cho", 'if bytes.equal(kind, "feature") && tests_added > scripts_added {', 'if false && tests_added > scripts_added {'),
@@ -932,6 +933,8 @@ rp=$(newrepo); rc=$(newrc); w="$d/w-donewhen"; sreq=$req; req="$d/dw.txt"; print
 printf '%s\n' "$QUARTER" > "$rc/reply.1"; printf '%s\n' "$QUARTER" | sed 's/quarter(9) == 2/quarter(12) == 3/' > "$rc/reply.2"
 out=$(run "$rp" "$rc" "$w" feature); req=$sreq; expect "done when: a test of another input is refused, the retry passes" "$(attempts "$out")" "1:refused:done-when-not-tested 2:passed"
 has "done when: the retry is told the word" "$(cat "$rc/feedback.2")" "never use \`12\`"; has "done when: the task says the rule" "$(cat "$rc/task.1")" "Done when"
+rp=$(newrepo); rc=$(newrc); w="$d/w-donewhen-late"; req="$d/dw.txt"; printf '%s\n' "$QUARTER" | sed 's/mathx.quarter(9) == 2/mathx.quarter(9) == mathx.nope(2)/' > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" feature --attempts 1); req=$sreq; expect "done when: asked only of a change that builds and passes, a failing test is told as such" "$(attempts "$out")" "1:refused:tests-failed"
 # a test that calls the new function through a helper of its own file does call it
 rp=$(newrepo); rc=$(newrc); w="$d/w-exercising-helper"
 printf '=== FILE src/mathx.cho\npub fn quarter(x: int) -> [] int { return x / 4; }\n=== FILE tests/mathx_test.cho\nfn quarter_is(x: int, want: int) -> [] bool { return mathx.quarter(x) == want; }\npub fn test_quarter_by_helper() -> [] int { test.assert(quarter_is(9, 2)); return 0; }\n' > "$rc/reply.1"

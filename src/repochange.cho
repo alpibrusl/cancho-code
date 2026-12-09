@@ -1057,22 +1057,6 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o, &rq](heap: &!h Heap, exec: &x Exec("
         }
         buffer.drop(heap, fns);
     }
-    // a feature's tests must use the words each "Done when" item of the request quotes (docs/done-when.md)
-    if bytes.equal(kind, "feature") {
-        borrow tests_text as &ttd in {
-            script_text = buffer.append(heap, script_text, buffer.bytes(ttd));
-        }
-        borrow script_text as &sxt in {
-            let dw = change.done_when_missing(heap, request, buffer.bytes(sxt));
-            borrow dw as &dwr in {
-                if len(buffer.bytes(dwr)) > 0 {
-                    rep = change.error_line(heap, rep, "done-when-not-tested", "tests/", buffer.bytes(dwr));
-                }
-            }
-            buffer.drop(heap, dw);
-        }
-    }
-    buffer.drop(heap, script_text);
     // a function whose body the selection did not show may not be replaced or removed (WORKDIR/bundle.hidden, when a selection was shown)
     let hidden_path = cat3(heap, wd, "/bundle.hidden", "");
     borrow hidden_path as &hpr in {
@@ -1140,6 +1124,7 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o, &rq](heap: &!h Heap, exec: &x Exec("
         buffer.drop(heap, test_files);
         buffer.drop(heap, test_names);
         buffer.drop(heap, script_files);
+        buffer.drop(heap, script_text);
         return rep;
     }
     // the repo's own checks: fmt --check, then a project's `cancho build` and `cancho test`, or the tests of tests/*_test.cho against src/*.cho
@@ -1268,6 +1253,23 @@ fn gate[&h, &x, &c, &z, &w, &k, &p, &q, &o, &rq](heap: &!h Heap, exec: &x Exec("
             buffer.drop(heap, pr);
         }
     }
+    // a feature's tests must use the words each "Done when" item of the request quotes (docs/done-when.md): asked only of a change that passes
+    // everything else, so that a build or a test that fails is what the next attempt is told (the evidence a claim of another repository needs)
+    if clean && bytes.equal(kind, "feature") {
+        borrow tests_text as &ttd in {
+            script_text = buffer.append(heap, script_text, buffer.bytes(ttd));
+        }
+        borrow script_text as &sxt in {
+            let dw = change.done_when_missing(heap, request, buffer.bytes(sxt));
+            borrow dw as &dwr in {
+                if len(buffer.bytes(dwr)) > 0 {
+                    rep = change.error_line(heap, rep, "done-when-not-tested", "tests/", buffer.bytes(dwr));
+                }
+            }
+            buffer.drop(heap, dw);
+        }
+    }
+    buffer.drop(heap, script_text);
     buffer.drop(heap, records);
     buffer.drop(heap, tests_text);
     buffer.drop(heap, test_files);
