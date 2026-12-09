@@ -1,0 +1,10 @@
+=== REQUEST ===
+title: something
+
+Done when:
+
+* `detail.path` of `path.dotdot` for a path with a non-UTF-8 byte is
+  `{"b64": <the path's bytes>}`, the same as `io.not-found`.
+1. `write --chmod MODE PATH` and `x` once.
+- A test holds it.
+Out of scope: `never_this`.

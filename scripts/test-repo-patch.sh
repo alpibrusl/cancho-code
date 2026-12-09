@@ -24,6 +24,7 @@
 #              request that names nothing refused before the agent runs; a repository that fits shown whole as before (needs a cancho with `ids --edges`)
 #   text       the compiler does not answer `ids --edges` (a checker without it; a repository with an error in it): the selection is made from the
 #              text (src/textedges.cho), says so, and is the one the compiler's answer gives; the error is then fixed through the selection
+#   done when  a feature's tests use the words each "Done when" item of the request quotes, or `done-when-not-tested` (docs/done-when.md)
 #   helpers    a feature's test that reaches the new function through a helper of its own file exercises it
 #   not run    a test the change adds in a file the repository does not run (not tests/NAME_test.cho; in a project, of no [[test]]): `test-not-run`
 #   project    a repository whose cancho.toml has a [[bin]] or a [[test]] (here with a `main` under src/): the gate is the project's own `cancho build`
@@ -56,6 +57,8 @@ import sys, os, shutil
 src, work = sys.argv[1:3]
 M = [
  ("probe-off", "repochange.cho", 'if clean && bytes.equal(kind, "bug") {', 'if false && bytes.equal(kind, "bug") {'),
+ ("done-when-off", "repochange.cho", 'if len(buffer.bytes(dwr)) > 0 {', 'if false && len(buffer.bytes(dwr)) > 0 {'),
+ ("done-when-reads-comments", "change.cho", 'if comment == false {', 'if true {'),
  ("probe-on-the-fix", "repochange.cho", 'cp = buffer.append(heap, cp, "/base ");', 'cp = buffer.append(heap, cp, "/tree ");'),
  ("passed-never-seen", "change.cho", 'bytes.equal(output[i + 1 + len(name)..i + 8 + len(name)], " ... ok")', 'bytes.equal(output[i + 1 + len(name)..i + 8 + len(name)], " ... xx")'),
  ("exercising-off", "repochange.cho", 'if bytes.equal(kind, "feature") && tests_added > scripts_added {', 'if false && tests_added > scripts_added {'),
@@ -404,6 +407,11 @@ printf 'test.assert(m.keep() == 1); let fresh_one = 1; test_fresh(3); fresher(2)
 expect "exercise: other calls, a longer name, a name that is not called: no" "$("$G" exercise "$d/ex.nocall" "$d/ex.names")" no
 printf 'let a = fresh (4);\n' > "$d/ex.space"; expect "exercise: a space before the parenthesis" "$("$G" exercise "$d/ex.space" "$d/ex.names")" yes
 expect "exercise: nothing to call is a pass" "$("$G" exercise "$d/ex.nocall" "$d/ex.none")" yes
+# a feature's tests must use what the request's "Done when" quotes (change.done_when_missing; docs/done-when.md): the two measured false `done`s
+for t in planted2 planted3 comment; do has "done when: $t refused" "$("$G" donewhen "$F/dw-planted.txt" "$F/dw-$t.test")" "item 2 ("; done
+expect "done when: a script that runs it shows both items" "$("$G" donewhen "$F/dw-planted.txt" "$F/dw-good.test" | tr '\n' ' ')" "ok asks "
+has "done when: words of spans over a continued line, no <...>, placeholders or one-letter words; the part ends" "$("$G" donewhen "$F/dw-items.txt" /dev/null)" "never use \`detail\`, \`path\`, \`path\`, \`dotdot\`, \`b64\`, \`io\`, \`not-found\`; item 2 (1. \`write --chmod MODE PATH\` and \`x\` once.): the tests never use \`write\`, \`--chmod\`; a test"
+expect "done when: no such part asks nothing" "$("$G" donewhen "$F/dw-good.test" /dev/null)" "ok"
 printf 'running 4 tests\ntest m_test.test_a ... ok\ntest m_test.test_ab ... FAILED\ntest m_test.test_b ... ok\ntest m_test.test_d ... FAILED\n' > "$d/ps.out"
 printf 'test_a\ntest_ab\ntest_c\ntest_d\n' > "$d/ps.names"
 expect "passed: only the names with an ok line, not a longer name" "$("$G" passed "$d/ps.out" "$d/ps.names" | tr '\n' ' ')" "test_a "
@@ -920,6 +928,10 @@ printf '%s\n' "$QUARTER" > "$rc/reply.2"
 out=$(run "$rp" "$rc" "$w" feature); expect "exercising: a test that does not call the new function is refused by name, the retry passes" "$(attempts "$out")" "1:refused:test-not-exercising 2:passed"
 has "exercising: the feedback names the tag and the function" "$(cat "$rc/feedback.2")" "test-not-exercising"
 has "exercising: and the function" "$(cat "$rc/feedback.2")" "quarter"
+rp=$(newrepo); rc=$(newrc); w="$d/w-donewhen"; sreq=$req; req="$d/dw.txt"; printf 'Add quarter(x).\n\n## Done when\n\n* `quarter(12)` is 3.\n' > "$req"
+printf '%s\n' "$QUARTER" > "$rc/reply.1"; printf '%s\n' "$QUARTER" | sed 's/quarter(9) == 2/quarter(12) == 3/' > "$rc/reply.2"
+out=$(run "$rp" "$rc" "$w" feature); req=$sreq; expect "done when: a test of another input is refused, the retry passes" "$(attempts "$out")" "1:refused:done-when-not-tested 2:passed"
+has "done when: the retry is told the word" "$(cat "$rc/feedback.2")" "never use \`12\`"; has "done when: the task says the rule" "$(cat "$rc/task.1")" "Done when"
 # a test that calls the new function through a helper of its own file does call it
 rp=$(newrepo); rc=$(newrc); w="$d/w-exercising-helper"
 printf '=== FILE src/mathx.cho\npub fn quarter(x: int) -> [] int { return x / 4; }\n=== FILE tests/mathx_test.cho\nfn quarter_is(x: int, want: int) -> [] bool { return mathx.quarter(x) == want; }\npub fn test_quarter_by_helper() -> [] int { test.assert(quarter_is(9, 2)); return 0; }\n' > "$rc/reply.1"

@@ -1,0 +1,5 @@
+pub fn test_chmod() -> [] int {
+    // runs write --chmod 0755 on the file
+    # write --chmod 0755
+    return 0;
+}

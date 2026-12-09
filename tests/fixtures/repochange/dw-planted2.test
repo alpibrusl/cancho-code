@@ -1,0 +1,14 @@
+
+pub fn test_chmod_flag_is_a_text_flag_in_the_table() -> [] int {
+    let table = "chmod||text|path-write|0755|the mode to set, three or four octal digits;dry-run||bool|none||plan only";
+    if cli.index_of(table, "chmod") != 0 {
+        return 1;
+    }
+    if !bytes.equal(cli.kind_of(table, 0), "text") {
+        return 1;
+    }
+    if !bytes.equal(cli.default_of(table, 0), "0755") {
+        return 1;
+    }
+    return 0;
+}
