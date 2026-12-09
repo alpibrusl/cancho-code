@@ -2022,7 +2022,7 @@ printf '%s\n' "$QUARTER" > "$rc/reply.3"
 out=$(run "$rp" "$rc" "$w" feature --attempts 3)
 expect "blocked after no-test-added: refused, then the change passes" "$(attempts "$out")" "1:refused:no-test-added 2:refused:blocked-without-evidence 3:passed"
 has "blocked after no-test-added: the feedback says why" "$(cat "$rc/feedback.3")" "blocked-without-evidence"
-has "blocked after no-test-added: the feedback asks for the smallest failing change" "$(cat "$rc/feedback.3")" "write the smallest change that uses what you believe is missing"
+has "blocked after no-test-added: the feedback asks for a failure first" "$(cat "$rc/feedback.3")" "only after a build or a test of this change has failed: try the change first"
 # alone: beside a FILE section, or two claims
 rp=$(newrepo); rc=$(newrc); w="$d/w-blk-mixed"
 printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '%s\n%s\n' "$CLAIM" "$QUARTER" > "$rc/reply.2"
