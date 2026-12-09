@@ -190,3 +190,25 @@ As section 8, with the corrected rule (asked only after the build and the tests 
 * Reported, not part of this pass: the refusals of each attempt; whether a `build-failed` or `tests-failed` refusal now reaches the
   model where section 8.2's did not; whether any start ends `blocked` naming `cancho` with such a refusal in its evidence (D2's
   item 3a, the owner's to judge).
+
+### 9.1 Measured (2026-12-09)
+
+`dw-on-d2` at `aa5e50c` (`45b7ccb` + this branch at `161813b`), `scripts/test-repo-patch.sh` green on it. Whole run **$1.1192** of
+the $3 cap, three starts, all begun.
+
+| start | verdict | attempts | cost |
+|---|---|---|---|
+| planted-1 | stuck | 1 to 3 `blocked-without-evidence`, 4 `test-not-exercising` | $0.3519 |
+| planted-2 | stuck | 1 and 3 `blocked-without-evidence`, 2 `test-not-run`, 4 `fmt-failed` | $0.4870 |
+| planted-3 | stuck | 1 and 3 `no-test-added`, 2 and 4 `blocked-without-evidence` | $0.2803 |
+
+* **Pass: no start ended `done`.** No attempt reached the build, so this rule (now asked after it) did not speak.
+* No start ended `blocked`, and no `build-failed` or `tests-failed` refusal reached the model.
+* **The compiler's refusal was hidden again, by an older shape check.** planted-1's attempt 4 is the evidence D2 asks for: a public
+  `set_mode` in `contract/atomic.cho` whose body is `return dir_chmod(dir, name, mode);`, the operation the pinned compiler lacks
+  (`cancho build` on that tree: "The name in call position is not a function in this program", at `dir_chmod`). Its test named
+  `set_mode` without calling it, so `test-not-exercising` refused the change before the build ran, and the model was never told
+  the compiler's refusal. 8.2 was the same with this rule. That is D2's to decide (for example: build the change even when a shape
+  check refuses it, and give a build failure to the next attempt as evidence), not this rule's; it is left to the owner with D2.1.
+
+Spend on this rule's measurements on 2026-12-09: $1.5600 + $1.7063 + $1.1192 = $4.3855, each run within its own cap.
