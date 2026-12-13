@@ -1371,7 +1371,7 @@ fn judge[&h, &x, &c, &z, &w, &k, &p, &o, &rq](heap: &!h Heap, exec: &x Exec(""),
 }
 
 // Run a change request. Everything is a path (absolute, `plain`), already checked by `go`. The answer is the exit code.
-pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, &ls](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), checker: &k [byte], repo: &r [byte], request: &q [byte], kind: &d [byte], constraints: &o [byte], wd: &w [byte], agent: &a [byte], provider: &p [byte], model: &m [byte], attempts: int, agent_ms: int, test_ms: int, max_files: int, max_bytes: int, touch: &u [byte], most: int, scripts: &sx [byte], list: &ls [byte], unchanged_ok: bool) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write, err_write] int {
+pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, &ls](heap: &!h Heap, exec: &x Exec(""), clock: &c Clock, io: &!i Io, fs: &z Fs(""), checker: &k [byte], repo: &r [byte], request: &q [byte], kind: &d [byte], constraints: &o [byte], wd: &w [byte], agent: &a [byte], provider: &p [byte], model: &m [byte], attempts: int, agent_ms: int, test_ms: int, max_files: int, max_bytes: int, touch: &u [byte], most: int, scripts: &sx [byte], list: &ls [byte], unchanged_ok: bool, calls: int) -> [heap, exec(""), clock, poll, fs_read(""), fs_write(""), io_write, err_write] int {
     // the repository's sources: `src`, or for a project (a cancho.toml with a [[bin]] or a [[test]]) what its `sources` name outside tests/, each a
     // directory or a .cho file of plain words that is there; and no link in them or in tests/
     var pre = cat3(heap, "cd ", repo, " || exit 1; a=src; if [ -f cancho.toml ] && grep -qE '^\\[\\[(bin|test)\\]\\]' cancho.toml; then a=$(grep -E '^sources[ ]*=' cancho.toml | tr ',[]' '\\n\\n\\n' | sed -n 's/^[^\"]*\"\\([^\"]*\\)\".*$/\\1/p' | grep -v -E '^tests(/|$)' | LC_ALL=C sort -u | tr '\\n' ' '); fi; [ -n \"$a\" ] || exit 1; ");
@@ -1648,6 +1648,9 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
             var feedback = buffer.empty(heap, 16);
             // the feedback of the last attempt refused with build-failed or tests-failed: what a claim of `=== BLOCKED` is taken on
             var evidence = buffer.empty(heap, 16);
+            // `--max-calls N` (docs/repo-patch.md, "A bound on the calls"): what the usage log already held, and what this run has used of N
+            let logged = calls_logged(heap, fs, wd);
+            var used = 0;
             while going && attempt < attempts {
                 attempt = attempt + 1;
                 // a fresh tree, a fresh bundle (the agent writes its answer over it), the feedback of the attempt before
@@ -1676,7 +1679,11 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                 if going {
                     var run_agent = cat3(heap, "exec 2>>", wd, "/agent.log; ");
                     borrow cmd as &cq in {
-                        run_agent = buffer.append(heap, run_agent, buffer.bytes(cq));
+                        if calls > 0 && calls - used < agent_rounds() {
+                            run_agent = with_rounds(heap, run_agent, buffer.bytes(cq), calls - used);
+                        } else {
+                            run_agent = buffer.append(heap, run_agent, buffer.bytes(cq));
+                        }
                     }
                     var acode = 0 - 1;
                     borrow run_agent as &raq in {
@@ -1685,6 +1692,12 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                         acode = code;
                     }
                     buffer.drop(heap, run_agent);
+                    // an attempt is at least one call, whatever the agent logged
+                    let now = calls_logged(heap, fs, wd) - logged;
+                    used = used + 1;
+                    if now > used {
+                        used = now;
+                    }
                     var l2 = buffer.append(heap, buffer.empty(heap, 64), "[CHANGE_ATTEMPT]\t");
                     l2 = buffer.push_nat(heap, l2, attempt);
                     var claim = 0;
@@ -1816,6 +1829,15 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
                     }
                     buffer.drop(heap, l2);
                 }
+                if going && attempt < attempts && calls > 0 && used >= calls {
+                    var spent = buffer.append(heap, buffer.empty(heap, 64), "[CHANGE_NOTE]\tcalls-spent\t");
+                    spent = buffer.push(heap, buffer.push_nat(heap, spent, used), byte_of(10));
+                    borrow spent as &spr in {
+                        say(heap, io, fs, buffer.bytes(lg), buffer.bytes(spr));
+                    }
+                    buffer.drop(heap, spent);
+                    going = false;
+                }
             }
             buffer.drop(heap, feedback);
             buffer.drop(heap, evidence);
@@ -1855,6 +1877,44 @@ pub fn run[&h, &x, &c, &i, &z, &a, &r, &w, &q, &k, &d, &p, &m, &g, &o, &u, &sx, 
     return status;
 }
 
+// The rounds an agent run has when it is told nothing (`cancho-agent --rounds`): how many calls one attempt can make.
+fn agent_rounds() -> [] int {
+    return 3;
+}
+
+// The agent's command `cmd` with `--rounds n` before its last argument, the bundle. Its last `--rounds` is the one it takes.
+fn with_rounds[&h, &c](heap: &!h Heap, out: buffer.Buffer, cmd: &c [byte], n: int) -> [heap] buffer.Buffer {
+    var e = len(cmd);
+    while e > 0 && int_of(cmd[e - 1]) != 32 {
+        e = e - 1;
+    }
+    var b = buffer.append(heap, out, cmd[0..e]);
+    b = buffer.push_nat(heap, buffer.append(heap, b, "--rounds "), n);
+    return buffer.append(heap, buffer.append(heap, b, " "), cmd[e..len(cmd)]);
+}
+
+// The model calls `WORKDIR/usage.jsonl` holds, one line each (none: no file).
+fn calls_logged[&h, &f, &w](heap: &!h Heap, fs: &f Fs(""), wd: &w [byte]) -> [heap, fs_read("")] int {
+    let path = cat3(heap, wd, "/usage.jsonl", "");
+    var n = 0;
+    borrow path as &pq in {
+        let (text, ok) = slurp(heap, fs, buffer.bytes(pq));
+        borrow text as &tq in {
+            let t = buffer.bytes(tq);
+            var i = 0;
+            while i < len(t) {
+                if int_of(t[i]) == 10 {
+                    n = n + 1;
+                }
+                i = i + 1;
+            }
+        }
+        buffer.drop(heap, text);
+    }
+    buffer.drop(heap, path);
+    return n;
+}
+
 // ---- the command line ----------------------------------------------------------------------------------------------------------------------
 
 fn digits_of[&a](text: &a [byte]) -> [] int {
@@ -1875,7 +1935,7 @@ fn digits_of[&a](text: &a [byte]) -> [] int {
 }
 
 fn known[&a](name: &a [byte]) -> [] bool {
-    return bytes.equal(name, "--repo") || bytes.equal(name, "--change") || bytes.equal(name, "--kind") || bytes.equal(name, "--checker") || bytes.equal(name, "--work") || bytes.equal(name, "--agent") || bytes.equal(name, "--provider") || bytes.equal(name, "--model") || bytes.equal(name, "--attempts") || bytes.equal(name, "--agent-seconds") || bytes.equal(name, "--test-seconds") || bytes.equal(name, "--max-files") || bytes.equal(name, "--max-bytes") || bytes.equal(name, "--constraints") || bytes.equal(name, "--touch") || bytes.equal(name, "--max-bundle") || bytes.equal(name, "--script-tests") || bytes.equal(name, "--select-only") || bytes.equal(name, "--select-from") || bytes.equal(name, "--allow-unchanged");
+    return bytes.equal(name, "--repo") || bytes.equal(name, "--change") || bytes.equal(name, "--kind") || bytes.equal(name, "--checker") || bytes.equal(name, "--work") || bytes.equal(name, "--agent") || bytes.equal(name, "--provider") || bytes.equal(name, "--model") || bytes.equal(name, "--attempts") || bytes.equal(name, "--agent-seconds") || bytes.equal(name, "--test-seconds") || bytes.equal(name, "--max-files") || bytes.equal(name, "--max-bytes") || bytes.equal(name, "--constraints") || bytes.equal(name, "--touch") || bytes.equal(name, "--max-bundle") || bytes.equal(name, "--script-tests") || bytes.equal(name, "--select-only") || bytes.equal(name, "--select-from") || bytes.equal(name, "--allow-unchanged") || bytes.equal(name, "--max-calls");
 }
 
 fn opt[&g](g: &g Args, name: &static [byte]) -> [args] &static [byte] {
@@ -1953,6 +2013,15 @@ pub fn go[&h, &x, &c, &i, &z, &g](heap: &!h Heap, exec: &x Exec(""), clock: &c C
     if good && (attempts < 1 || agent_s < 1 || test_s < 1 || max_files < 1 || max_files > 64 || max_bytes < 1 || max_bytes > 1000000) {
         io.error_all(io, "cancho-build --repo: --attempts, --agent-seconds, --test-seconds, --max-files (1 to 64) and --max-bytes (1 to 1000000) are positive numbers\n");
         good = false;
+    }
+    // `--max-calls N`: at most N model calls in all the attempts together (0, not given: no bound)
+    var calls = 0;
+    if len(opt(g, "--max-calls")) > 0 {
+        calls = digits_of(opt(g, "--max-calls"));
+        if good && calls < 1 {
+            io.error_all(io, "cancho-build --repo: --max-calls is a positive number\n");
+            good = false;
+        }
     }
     let touch = opt(g, "--touch");
     var most = 400000;
@@ -2093,7 +2162,7 @@ pub fn go[&h, &x, &c, &i, &z, &g](heap: &!h Heap, exec: &x Exec(""), clock: &c C
                     borrow ctext as &cq in {
                         borrow stext as &stq in {
                             borrow ltext as &ltq in {
-                                status = run(heap, exec, clock, io, fs, checker, repo, buffer.bytes(tq), kind, buffer.bytes(cq), wd, agent, provider, model, attempts, agent_s * 1000, test_s * 1000, max_files, max_bytes, touch, most, buffer.bytes(stq), buffer.bytes(ltq), unchanged_ok);
+                                status = run(heap, exec, clock, io, fs, checker, repo, buffer.bytes(tq), kind, buffer.bytes(cq), wd, agent, provider, model, attempts, agent_s * 1000, test_s * 1000, max_files, max_bytes, touch, most, buffer.bytes(stq), buffer.bytes(ltq), unchanged_ok, calls);
                             }
                         }
                     }

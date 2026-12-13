@@ -17,6 +17,7 @@ It works on a **copy** of `DIR`. It never writes `DIR`, never runs `git` (there 
 | `--agent`, `--provider`, `--model` | as for `build`: the agent command, with no default provider and no default model. The agent is run as `AGENT --provider P --model M --usage-log WORKDIR/usage.jsonl --output change WORKDIR/bundle.txt` |
 | `--constraints FILE` | optional, absolute: a small closed file of bounds on the *shape* of the change, enforced by the command ([below](#constraints-on-the-shape-of-a-change)). A line it does not know is a usage error (exit 2) |
 | `--attempts N` (4), `--agent-seconds N` (300), `--test-seconds N` (300) | the attempt ceiling, the cap on one agent turn, the cap on one `cancho test` |
+| `--max-calls N` | at most N model calls in all the attempts together; not given, no bound ([below](#a-bound-on-the-calls)) |
 | `--max-files N` (8, at most 64), `--max-bytes N` (65536, at most 1000000) | the bounds on a change: sections (files) and bytes of the reply |
 | `--max-bundle N` (400000, at most 1000000) | how many bytes the model is shown. A repository over it is shown as a selection ([below](#a-selection)) |
 | `--script-tests FILE` | the repository also proves things with scripts: the directory, the command and the scripts always shown ([below](#script-tests)) |
@@ -161,6 +162,14 @@ What the text says, and where it is less than the compiler:
 * the selection is 330,944 bytes at level 0, by the text: 9 seeds (the request names `src/gateway.cho` and one function), 922 functions with their body not shown;
 * with the stand-in agent and the known one-line fix: `done` in 61 seconds;
 * with `claude-haiku-5-5`: `done` in one attempt and 72 seconds, 150,182 input tokens. Shown whole, the same model was `stuck` after four attempts at about 420,000 input tokens each ([A project](#a-project)). It is one run, and its patch also drops the two comment lines above the function it rewrites, which nothing here refuses.
+
+## A bound on the calls
+
+*Added 2026-12-13.* `--attempts` does not bound the money. One attempt is one run of the agent, and the agent asks again, up to three times, when a reply is cut off by its output limit or holds no change. A Forge build with `--attempts 2` made six calls that way, five of them cut off at 16,000 or 32,000 tokens, and cost 0.83 USD (cancho-forge `docs/company.md` section 44.2).
+
+`--max-calls N` is the bound on both together. The calls are the lines this run adds to `WORKDIR/usage.jsonl`, and an attempt that adds none counts as one. When fewer than three are left, the agent is given `--rounds` with what is left. When none is left and no change was accepted, the run stops with `[CHANGE_NOTE]<TAB>calls-spent<TAB>n` and the verdict `stuck`, exit 1.
+
+It bounds calls, not dollars: what a call can cost is the size of the bundle (`--max-bundle`) and the agent's output limit, which doubles after each cut-off up to 32,000 tokens.
 
 ## A project
 

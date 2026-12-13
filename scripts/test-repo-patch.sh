@@ -39,6 +39,7 @@
 #   unchanged  `empty-change` without --allow-unchanged; with it the verdict `unchanged`, exit 0, an empty patch
 #   blocked    a claim `=== BLOCKED <name>` after build-failed or tests-failed: exit 5, the verdict `blocked`, WORKDIR/blocked.md byte for byte with the
 #              tool's own evidence; refused without evidence, beside a FILE section, twice or malformed (each by its tag); a run with none as it was
+#   calls      --max-calls: the model calls of all the attempts, counted in usage.jsonl; what is left is the agent's --rounds; `calls-spent`
 #   static     the driver never runs git (no `git` word in its code outside comments)
 #
 #   tests that prove something, the shape of a change: see docs/repo-patch.md (`test-passes-on-base` for a bug, `test-not-exercising` for a feature,
@@ -59,6 +60,10 @@ import sys, os, shutil
 src, work = sys.argv[1:3]
 M = [
  ("probe-off", "repochange.cho", 'if clean && bytes.equal(kind, "bug") {', 'if false && bytes.equal(kind, "bug") {'),
+ ("calls-never-spent", "repochange.cho", 'calls > 0 && used >= calls {', 'calls > 0 && used >= calls + 1000 {'),
+ ("calls-not-told", "repochange.cho", 'if calls > 0 && calls - used < agent_rounds() {', 'if false {'),
+ ("calls-silent-attempt-free", "repochange.cho", '                    used = used + 1;\n', ''),
+ ("calls-counts-an-earlier-run", "repochange.cho", 'let now = calls_logged(heap, fs, wd) - logged;', 'let now = calls_logged(heap, fs, wd);'),
  ("done-when-off", "repochange.cho", 'if len(buffer.bytes(dwr)) > 0 {', 'if false && len(buffer.bytes(dwr)) > 0 {'),
  ("done-when-reads-comments", "change.cho", 'if comment == false {', 'if true {'),
  ("done-when-before-the-build", "repochange.cho", 'if clean && bytes.equal(kind, "feature") {', 'if true && bytes.equal(kind, "feature") {'),
@@ -2068,6 +2073,33 @@ printf '%s\n' "$DANGLE" > "$rc/reply.1"; printf '%s\n=== FILE tests/mathx_test.c
 out=$(run "$rp" "$rc" "$w" refactor); r=$?
 expect "no claim: done as before" "$r $(attempts "$out")" "0 1:refused:tests-failed 2:passed"
 [ -e "$w/blocked.md" ] && { echo "FAIL: no claim: blocked.md written" >&2; fail=1; }
+
+# calls: --max-calls bounds the model calls of all the attempts together, and an agent run is told how many are left
+rounds_of() { sed -n 's/.*--rounds \([0-9]*\) .*/\1/p' "$1"; }
+used() { wc -l < "$1/usage.jsonl" | tr -d ' '; }
+rp=$(newrepo); rc=$(newrc); w="$d/w-calls"
+for i in 1 2 3 4; do echo 11 > "$rc/exit.$i"; echo 3 > "$rc/calls.$i"; done
+out=$(run "$rp" "$rc" "$w" refactor); r=$?
+expect "calls: no bound: four attempts of three calls" "$r $(attempts "$out" | wc -w | tr -d ' ') $(used "$w")" "1 4 12"
+expect "calls: no bound: the agent is told nothing" "$(rounds_of "$rc/args.1")$(rounds_of "$rc/args.4")" ""
+rp=$(newrepo); rc=$(newrc); w="$d/w-calls2"
+for i in 1 2 3 4; do echo 11 > "$rc/exit.$i"; echo 3 > "$rc/calls.$i"; done
+out=$(run "$rp" "$rc" "$w" refactor --max-calls 5); r=$?
+expect "calls: five: the second attempt has the two that are left, and there is no third" "$r $(verdict "$out") $(used "$w") $(rounds_of "$rc/args.1")$(rounds_of "$rc/args.2") $(ls "$rc" | grep -c '^args')" "1 stuck 5 2 2"
+expect "calls: said" "$(printf '%s\n' "$out" | grep '^\[CHANGE_NOTE\]' | tr '\t' ' ')" "[CHANGE_NOTE] calls-spent 5"
+rp=$(newrepo); rc=$(newrc); w="$d/w-calls3"
+for i in 1 2 3 4; do echo 11 > "$rc/exit.$i"; done
+out=$(run "$rp" "$rc" "$w" refactor --max-calls 2)
+expect "calls: an attempt that logs nothing is one call" "$(attempts "$out")" "1:refused:agent-gave-up 2:refused:agent-gave-up"
+rp=$(newrepo); rc=$(newrc); w="$d/w-calls4"
+printf '%s\n' "$DANGLE" > "$rc/reply.1"; echo 1 > "$rc/calls.1"; printf '%s\n=== FILE tests/mathx_test.cho\nremove fn test_half\n' "$DANGLE" > "$rc/reply.2"; echo 1 > "$rc/calls.2"
+out=$(run "$rp" "$rc" "$w" refactor --max-calls 2); r=$?
+expect "calls: an answer on the last call is taken, and nothing is said" "$r $(attempts "$out") $(printf '%s\n' "$out" | grep -c calls-spent)" "0 1:refused:tests-failed 2:passed 0"
+mkdir -p "$d/w-calls5"; for i in 1 2 3; do echo '{"model":"an earlier run"}' >> "$d/w-calls5/usage.jsonl"; done
+rp=$(newrepo); rc=$(newrc); w="$d/w-calls5"; echo 11 > "$rc/exit.1"; echo 11 > "$rc/exit.2"; echo 1 > "$rc/calls.1"; echo 1 > "$rc/calls.2"
+out=$(run "$rp" "$rc" "$w" refactor --max-calls 2)
+expect "calls: what an earlier run logged is not this one's" "$(attempts "$out" | wc -w | tr -d ' ')" 2
+for bad in 0 x -1; do rp=$(newrepo); rc=$(newrc); run "$rp" "$rc" "$d/w-callsb" refactor --max-calls $bad >/dev/null 2>&1; expect "calls: $bad is a usage error, nothing run" "$? $(ls "$rc" | grep -c '^args')" "2 0"; done
 
 # static: the driver never runs git
 code=$(grep -v '^[[:space:]]*//' "$SRC/repochange.cho" "$SRC/blocked.cho" "$SRC/testprobe.cho" "$SRC/selection.cho" "$SRC/textedges.cho" "$SRC/change.cho" | grep -E 'git (push|commit|add|checkout|clone|apply|fetch)|"git |/git ' | head -3)
