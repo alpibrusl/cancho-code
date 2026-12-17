@@ -473,19 +473,31 @@ pub fn line_of[&t](text: &t [byte], k: int) -> [] &t [byte] {
 
 // Is `path` a script of the script directory `dir`: under it, and not a `.cho` file (those are the compiler's, whatever directory they are in)?
 pub fn is_script[&p, &d](path: &p [byte], dir: &d [byte]) -> [] bool {
+    return is_script_of(path, dir, false);
+}
+
+// `is_script` for a repository whose script tests are cancho programs when `cho` (the fourth line of `--script-tests` is `cho`): then the scripts
+// are exactly the `.cho` files under `dir`, each a program with its own `main` that the command builds and runs, and nothing else there is one.
+pub fn is_script_of[&p, &d](path: &p [byte], dir: &d [byte], cho: bool) -> [] bool {
     if len(dir) == 0 || len(path) < len(dir) + 2 {
         return false;
     }
     if bytes.equal(path[0..len(dir)], dir) == false || int_of(path[len(dir)]) != 47 {
         return false;
     }
-    return len(path) < 4 || bytes.equal(path[len(path) - 4..len(path)], ".cho") == false;
+    let is_cho = len(path) >= 4 && bytes.equal(path[len(path) - 4..len(path)], ".cho");
+    return is_cho == cho;
 }
 
 // `path_tag_in` where scripts may be written too: a script of `dir` has to have the form of a path (the first checks of `path_tag_in`) and
 // nothing else; every other path is judged as before.
 pub fn path_tag_for[&p, &s, &d](path: &p [byte], srcs: &s [byte], dir: &d [byte]) -> [] &static [byte] {
-    if is_script(path, dir) == false {
+    return path_tag_for_of(path, srcs, dir, false);
+}
+
+// `path_tag_for` with `is_script_of`'s `cho`.
+pub fn path_tag_for_of[&p, &s, &d](path: &p [byte], srcs: &s [byte], dir: &d [byte], cho: bool) -> [] &static [byte] {
+    if is_script_of(path, dir, cho) == false {
         return path_tag_in(path, srcs);
     }
     let tag = path_tag_in(path, srcs);
@@ -495,10 +507,16 @@ pub fn path_tag_for[&p, &s, &d](path: &p [byte], srcs: &s [byte], dir: &d [byte]
     return tag;
 }
 
-// What is wrong with the three lines of `--script-tests`, or "": the directory is a plain path under `tests/` with no `..` or hidden part, the
-// command is not empty, and what is always shown is paths of that directory with spaces between.
+// Is the fourth line of `--script-tests` text `cho`: the scripts are cancho programs (`is_script_of`)?
+pub fn scripts_are_cho[&t](text: &t [byte]) -> [] bool {
+    return bytes.equal(bytes.trim(line_of(text, 3)), "cho");
+}
+
+// What is wrong with the lines of `--script-tests`, or "": the directory is a plain path under `tests/` with no `..` or hidden part, the
+// command is not empty, what is always shown is scripts of that directory with spaces between, and a fourth line, when there is one, is `cho`.
 pub fn scripts_problem[&t](text: &t [byte]) -> [] &static [byte] {
     let dir = line_of(text, 0);
+    let cho = scripts_are_cho(text);
     if bytes.starts_with(dir, "tests/") == false || len(dir) < 7 || int_of(dir[len(dir) - 1]) == 47 {
         return "the first line is the directory of the scripts, under tests/ (tests/NAME, no / at its end)";
     }
@@ -516,10 +534,17 @@ pub fn scripts_problem[&t](text: &t [byte]) -> [] &static [byte] {
         while e < len(show) && int_of(show[e]) != 32 {
             e = e + 1;
         }
-        if e > i && (is_script(show[i..e], dir) == false || len(path_tag_for(show[i..e], "src", dir)) > 0) {
+        if e > i && (is_script_of(show[i..e], dir, cho) == false || len(path_tag_for_of(show[i..e], "src", dir, cho)) > 0) {
             return "the third line is scripts of that directory, plain paths with one space between";
         }
         i = e + 1;
+    }
+    let fourth = bytes.trim(line_of(text, 3));
+    if len(fourth) > 0 && cho == false {
+        return "the fourth line, when there is one, is `cho`: the scripts are the .cho programs of the directory";
+    }
+    if len(bytes.trim(line_of(text, 4))) > 0 {
+        return "there are at most four lines";
     }
     return "";
 }
