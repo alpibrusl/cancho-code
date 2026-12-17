@@ -127,10 +127,15 @@ M = [
  ("script-probe-on-the-fix", "repochange.cho", 'b = buffer.append(heap, b, "/base ");', 'b = buffer.append(heap, b, "/tree ");'),
  ("scripts-not-run", "repochange.cho", "    if built_clean && scripts_added > 0 {", "    if false {"),
  ("script-run-in-the-tree", "repochange.cho", '"/check && SCRIPT_PATH="', '"/tree && SCRIPT_PATH="'),
- ("script-anywhere", "change.cho", "    if is_script(path, dir) == false {\n        return path_tag_in(path, srcs);\n    }", ""),
- ("cho-file-is-a-script", "change.cho", 'return len(path) < 4 || bytes.equal(path[len(path) - 4..len(path)], ".cho") == false;', "return true;"),
+ ("script-anywhere", "change.cho", "    if is_script_of(path, dir, cho) == false {\n        return path_tag_in(path, srcs);\n    }", ""),
+ ("cho-file-is-a-script", "change.cho", "    return is_cho == cho;", "    return true;"),
+ ("cho-scripts-off", "repochange.cho", '        cho = bytes.equal(buffer.bytes(l), "cho");', "        cho = false;"),
+ ("cho-scripts-not-listed", "repochange.cho", "find \\\"$d\\\" -type f $n -name", "find \\\"$d\\\" -type f ! -name"),
+ ("cho-scripts-shown-as-sources", "repochange.cho", "| grep -v \\\"^${x:-/}/\\\" ", ""),
+ ("cho-task-says-other-scripts", "repochange.cho", "        if scho {\n            b = buffer.append(heap, b, \"/ that are .cho files", "        if false {\n            b = buffer.append(heap, b, \"/ that are .cho files"),
+ ("scripts-fourth-line-not-checked", "change.cho", "    if len(fourth) > 0 && cho == false {", "    if false {"),
  ("unchanged-script-counts", "repochange.cho", "if bok == false || bytes.equal(buffer.bytes(btr), buffer.bytes(ntr)) == false {", "if true {"),
- ("script-as-items", "repochange.cho", "                if change.is_script(path, sdir) {\n                    if len(bytes.trim(env[bs..bz])) == 0 {", "                if false {\n                    if len(bytes.trim(env[bs..bz])) == 0 {"),
+ ("script-as-items", "repochange.cho", "                if change.is_script_of(path, sdir, scho) {\n                    if len(bytes.trim(env[bs..bz])) == 0 {", "                if false {\n                    if len(bytes.trim(env[bs..bz])) == 0 {"),
  ("empty-script-written", "repochange.cho", "                    if len(bytes.trim(env[bs..bz])) == 0 {", "                    if false {"),
  ("scripts-formatted", "repochange.cho", '                        if bytes.ends_with(all[q..e], ".cho") {', "                        if true {"),
  ("script-feature-asked-for-calls", "repochange.cho", 'if bytes.equal(kind, "feature") && tests_added > scripts_added {', 'if bytes.equal(kind, "feature") && tests_added > 0 {'),
@@ -1586,6 +1591,35 @@ printf 'Make `double` add the number to itself instead of multiplying.\n' > "$d/
 out=$(req="$d/change-script-sel.txt"; run "$rp" "$rc" "$w" refactor --attempts 1 --max-bundle 3500 --script-tests "$d/scripts.txt"); expect "script, selection: verdict" "$(verdict "$out")" done
 has "script, selection: it is a selection" "$out" "[CHANGE_SELECTION]"
 has "script, selection: the script that is always shown is whole" "$(cat "$rc/bundle.1")" "[ -x ./build/mathproj ]"
+# script tests that are cancho programs (a fourth line `cho`): the .cho files of the directory are the scripts, written whole and formatted; nothing
+# else there is one. The command builds the script and runs it, and then the project's program: so the script fails on the base, as the bug does.
+choproject() {
+    r=$(scriptproject)
+    rm -f "$r"/tests/scripts/*.sh
+    printf 'fn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > "$r/tests/scripts/ok.cho"
+    printf '// a long script nobody asked about: a-line-only-long-has\nfn main(world: World) -> [] int {\n    release(world);\n    return 0;\n}\n' > "$r/tests/scripts/long.cho"
+    echo "$r"
+}
+printf 'tests/scripts\n"%s" build "$SCRIPT_PATH" --std -o ./script.bin && ./script.bin && ./build/mathproj\ntests/scripts/ok.cho\ncho\n' "$CANCHO" > "$d/scripts-cho.txt"
+CHOS='=== FILE tests/scripts/exit.cho
+// the program says 0
+fn main(world: World) -> [] int { release(world); return 0; }'
+rp=$(choproject); rc=$(newrc); w="$d/w-cho-ok"; printf '%s\n%s\n' "$MAIN" "$CHOS" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" bug --attempts 1 --script-tests "$d/scripts-cho.txt"); expect "cho script: a bug in main, proven by a cancho script that fails on the base: done" "$(attempts "$out")" "1:passed"
+has "cho script: the script is in the patch" "$(cat "$w/change.patch")" "+// the program says 0"
+has "cho script: the script is formatted" "$(cat "$w/tree/tests/scripts/exit.cho")" "    release(world);"
+has "cho script: the task says a script is a cancho program" "$(cat "$rc/task.1")" "each is a cancho PROGRAM with its own"
+has "cho script: a script that is always shown is shown whole" "$(cat "$rc/bundle.1")" "=== FILE tests/scripts/ok.cho
+fn main"
+has "cho script: another script is named, not shown" "$(cat "$rc/bundle.1")" "=== FILE tests/scripts/long.cho
+# a script test, not shown"
+hasnt "cho script: another script is not shown" "$(cat "$rc/bundle.1")" "a-line-only-long-has"
+rp=$(choproject); rc=$(newrc); w="$d/w-cho-base"
+printf '%s\n=== FILE tests/scripts/exit.cho\nfn main(world: World) -> [] int { release(world); return 0; }\n' "$MAIN" > "$rc/reply.1"
+sed 's|./script.bin && ./build/mathproj|./script.bin|' "$d/scripts-cho.txt" > "$d/scripts-cho-weak.txt"
+out=$(run "$rp" "$rc" "$w" bug --attempts 1 --script-tests "$d/scripts-cho-weak.txt"); expect "cho script, bug: a script that passes on the base is refused" "$(attempts "$out")" "1:refused:test-passes-on-base"
+rp=$(choproject); rc=$(newrc); w="$d/w-cho-sh"; printf '%s\n%s\n' "$MAIN" "$EXITS" > "$rc/reply.1"
+out=$(run "$rp" "$rc" "$w" bug --attempts 1 --script-tests "$d/scripts-cho.txt"); expect "cho script: a script in another language is a path that may not be written" "$(attempts "$out")" "1:refused:path-outside"
 # --script-tests is three lines, checked before anything runs
 sbad() { printf "$2" > "$d/sbad.txt"; rp=$(scriptproject); rc=$(newrc); o=$(run "$rp" "$rc" "$d/w-sbad" bug --attempts 1 --script-tests "$d/sbad.txt"); has "script usage: $1" "$o" "--script-tests: "; [ -e "$rc/bundle.1" ] && { echo "FAIL: script usage: $1: the agent was called" >&2; fail=1; }; }
 sbad "a directory that is not under tests/" 'src/scripts\nsh "$SCRIPT_PATH"\n\n'
@@ -1593,6 +1627,9 @@ sbad "tests itself" 'tests/\nsh "$SCRIPT_PATH"\n\n'
 sbad ".. in the directory" 'tests/../x\nsh "$SCRIPT_PATH"\n\n'
 sbad "no command" 'tests/scripts\n\n\n'
 sbad "a shown script of another directory" 'tests/scripts\nsh "$SCRIPT_PATH"\ntests/other/ok.sh\n'
+sbad "a fourth line that is not cho" 'tests/scripts\nsh "$SCRIPT_PATH"\n\npython\n'
+sbad "a shown script that is not cho when the scripts are" 'tests/scripts\nsh "$SCRIPT_PATH"\ntests/scripts/ok.sh\ncho\n'
+sbad "a fifth line" 'tests/scripts\nsh "$SCRIPT_PATH"\n\ncho\nmore\n'
 
 # a cancho.toml with neither table is not a project: the repository is checked file by file, as before
 rp=$(newrepo); rc=$(newrc); w="$d/w-proj-plain"; printf '%s\n' "$PLUS" > "$rc/reply.1"; printf '[package]\nname = "plain"\n' > "$rp/cancho.toml"

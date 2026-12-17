@@ -223,11 +223,16 @@ What follows from running the project's own commands: the checker must be the co
 
 1. the **directory** of the scripts, under `tests/` (`tests/conformance`);
 2. the **command** that runs one script, given to `sh -c` in the root of a built copy, with `$SCRIPT_PATH` (the script's path from the root) and `$SCRIPT_NAME` (its file name) set: `python3 -m unittest discover -s tests/conformance -p $SCRIPT_NAME`;
-3. the scripts the model is **always shown**, with one space between (a harness, a short example), or an empty line.
+3. the scripts the model is **always shown**, with one space between (a harness, a short example), or an empty line;
+4. optional, `cho`: the scripts are **cancho programs** (added 2026-12-17). Then the scripts are exactly the `.cho` files under the directory,
+   each a program with its own `main` that the command builds and runs (for cancho-tools: built with `dev/lib/*.cho contract/*.cho` and run with
+   `--build DIR`), and a file there in another language is `path-outside` like any path that may not be written. They are written whole as
+   any script is, and formatted with the other `.cho` files written; the bundle lists them as scripts (shown whole only when line 3 or the
+   request names them), not as sources; and the task tells the model to write one in cancho, in the shape of the one it is shown.
 
-A file that is not three such lines is a usage error, before anything runs. With it:
+A file that is not three such lines, or four with `cho` last, is a usage error, before anything runs. With it:
 
-* **A script may be written.** A path under the directory that is not a `.cho` file is a script: its section is the whole text of the file (not items), it is not formatted, and it has the form every path has (no `..`, no hidden part). Without `--script-tests` such a path is `path-outside`, as before. An empty section is `script-empty`.
+* **A script may be written.** A path under the directory that is not a `.cho` file (with `cho`: that is one) is a script: its section is the whole text of the file (not items), it is not formatted, and it has the form every path has (no `..`, no hidden part). Without `--script-tests` such a path is `path-outside`, as before. An empty section is `script-empty`.
 * **A script the change adds or leaves with other text counts as its test** (`no-test-added` otherwise). A feature whose only test is a script is not asked which function its tests call (`test-not-exercising` looks at test functions; a script calls a program).
 * **It is run.** After the project's own `cancho build` and `cancho test` pass, each such script is run with the command in the built copy (`WORKDIR/check`), never in the tree the patch is made from. Other than exit 0 is `script-test-failed`, with the **end** of what it said (the last 1200 bytes: an assertion is said last). Only a [project](#a-project) has something built to run: elsewhere it is `script-test-failed` too.
 * **For a bug it must fail on the base.** A copy of the base with that one script put over it is built the same way and the command run in it: exit 0 there is `test-passes-on-base`.
